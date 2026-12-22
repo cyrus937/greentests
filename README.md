@@ -20,6 +20,20 @@
 
 ---
 
+> [!IMPORTANT]
+> **Project status: alpha, under active rework.** The current focus is the **CLI and CI workflow** for **Python and TypeScript**.
+>
+> | Area | Status |
+> |------|--------|
+> | Indexing (`init`, `index`, `status`) | Works |
+> | Keyword search (`search`, BM25) | Works |
+> | Semantic / hybrid search | Experimental, not wired end to end yet |
+> | Test generation (`gen-tests`) | Experimental: generated tests are not executed or validated yet |
+> | `ci` coverage report | Experimental: name-based heuristic, not real coverage |
+> | REST server, VS Code extension | **Frozen** until the CLI is solid |
+>
+> The project will also be **renamed** before its first PyPI release (the `testforge` name is already taken on PyPI).
+
 ## Why TestForge?
 
 Most AI test generators work **function-by-function** in isolation — they see a signature, guess what the function does, and spit out generic assertions. The result? Shallow tests full of wrong mocks, missing edge cases, and zero awareness of how the code fits into the bigger picture.
@@ -66,7 +80,7 @@ See [docs/architecture.md](docs/architecture.md) for the full design.
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Rust | 1.75+ | Core engine |
+| Rust | 1.80+ | Core engine |
 | Python | 3.10+ | AI layer |
 | Maturin | 1.5+ | Rust ↔ Python bridge |
 
@@ -85,7 +99,7 @@ pip install maturin
 maturin develop --release
 
 # Install Python dependencies
-pip install -e ".[all]"
+pip install -e ".[dev]"
 ```
 
 ### First Run
@@ -183,8 +197,8 @@ testforge/
 │   ├── testforge-core/         # Shared types, config, errors
 │   ├── testforge-indexer/      # AST parsing, symbol extraction, graph
 │   ├── testforge-python/       # PyO3 bridge (compiles to testforge_rust)
-│   ├── testforge-cli/          # CLI interface (planned)
-│   └── testforge-server/       # REST API (planned)
+│   ├── testforge-cli/          # CLI interface
+│   └── testforge-server/       # REST API (frozen, build with --features server)
 │
 ├── python/
 │   └── testforge_ai/
@@ -192,7 +206,7 @@ testforge/
 │       ├── generator/          # LLM-based test generation
 │       └── analysis/           # Context enrichment, complexity analysis
 │
-├── vscode-extension/           # VS Code integration (planned)
+├── vscode-extension/           # VS Code integration (frozen)
 ├── tests/                      # End-to-end tests
 └── docs/                       # Documentation
 ```
@@ -276,8 +290,9 @@ Generate tests for a file, class, or function.
 testforge gen-tests src/auth/login.py              # Entire file
 testforge gen-tests src/auth/ --recursive           # Entire directory
 testforge gen-tests src/api.py::UserService         # Specific class
-testforge gen-tests src/utils.py --style pytest     # Specify framework
-testforge gen-tests src/utils.py --edge-cases       # Include edge cases
+testforge gen-tests src/utils.py --framework pytest # Specify framework
+testforge gen-tests src/utils.py --no-edge-cases    # Skip edge-case analysis
+testforge gen-tests src/utils.py --effort medium    # Cheaper, faster generation
 testforge gen-tests src/main.rs --dry-run           # Preview only
 ```
 
@@ -289,21 +304,13 @@ Show the current state of the index.
 testforge status
 ```
 
-#### `config`
-
-View or modify configuration.
-
-```bash
-testforge config set llm.provider claude
-testforge config set embeddings.provider local
-testforge config get llm.model
-```
-
 ---
 
 ## API
 
-### REST Endpoints (planned)
+### REST Endpoints (frozen)
+
+The server is not part of the default build. Build it with `cargo build -p testforge-cli --features server`, then run `testforge serve`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -375,17 +382,17 @@ parallelism = 8               # Indexing worker threads
 [embeddings]
 provider = "local"            # "local" | "openai"
 model = "all-MiniLM-L6-v2"   # Model for local embeddings
-cache_enabled = true          # Cache embeddings on disk
+batch_size = 64               # Embedding batch size
 
 [llm]
 provider = "claude"                   # "claude" | "openai" | "local"
-model = "claude-sonnet-4-20250514"    # Model identifier
+model = "claude-opus-5-5"             # Model identifier
 api_key_env = "ANTHROPIC_API_KEY"     # Env var holding the API key
-max_tokens = 4096
-temperature = 0.2
+max_tokens = 16000                    # Output budget, thinking included
+effort = "high"                       # "low" | "medium" | "high" | "xhigh" | "max"
 
 [generation]
-test_framework = "pytest"     # "pytest" | "unittest" | "jest" | "cargo_test"
+test_framework = "pytest"     # "pytest" | "jest" | "cargo-test" (vitest support is planned)
 include_edge_cases = true
 include_mocks = true
 auto_run = false              # Run tests after generation

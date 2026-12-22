@@ -5,6 +5,30 @@ All notable changes to TestForge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Default LLM is now `claude-opus-5-5`. `llm.temperature` is replaced by
+  `llm.effort` (`low` | `medium` | `high` | `xhigh` | `max`, default `high`)
+  because current Claude models no longer accept sampling parameters; an old
+  `temperature` key is ignored. `llm.max_tokens` defaults to 16000.
+- `gen-tests` now uses `llm.model`, `llm.effort` and `llm.max_tokens` from the
+  config (overridable with `--model`, `--effort`, `--max-tokens`), and honours
+  `generation.include_edge_cases` / `include_mocks`.
+- `gen-tests --edge-cases` / `--mocks` (always on, impossible to disable) are
+  replaced by `--no-edge-cases` / `--no-mocks`.
+- `gen-tests` no longer overwrites the user's `PYTHONPATH`.
+- The REST server and the VS Code extension are frozen: the server is behind
+  the `server` cargo feature of `testforge-cli` and out of the default build.
+- Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
+
+### Fixed
+- Search queries containing query-syntax characters (`login(`, `a:b`, `"`)
+  no longer fail; they are parsed leniently.
+- Python CI is now blocking (ruff, mypy, pytest) and runs the CLI end-to-end
+  tests against a freshly built binary.
+- `Cargo.lock` is no longer listed in `.gitignore`.
+
 ## [0.1.0] — 2025-01-15
 
 ### Added

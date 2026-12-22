@@ -193,13 +193,15 @@ impl TextIndex {
 
     /// Search the index with a natural language or keyword query.
     ///
-    /// Uses boosted multi-field search: name matches are weighted
-    /// higher than source code matches.
+    /// Searches name, qualified name, signature, docstring and source.
+    /// Field boosts are not applied yet (planned: name > signature > source).
+    ///
+    /// The query is parsed leniently: user input such as `login(`, `a:b` or
+    /// an unbalanced quote never fails the search, invalid syntax is simply
+    /// treated as plain terms.
     pub fn search(&self, query_str: &str, limit: usize) -> Result<Vec<SearchResult>> {
         let searcher = self.reader.searcher();
 
-        // Multi-field query parser with boosting:
-        //   name^5, qualified_name^4, signature^3, docstring^2, source^1
         let query_parser = QueryParser::for_index(
             &self.index,
             vec![
@@ -211,12 +213,16 @@ impl TextIndex {
             ],
         );
 
-        // Build boosted query
-        let boosted_query = query_str.split_whitespace().collect::<Vec<_>>().join(" ");
+        let normalized_query = query_str.split_whitespace().collect::<Vec<_>>().join(" ");
 
-        let query = query_parser.parse_query(&boosted_query).map_err(|e| {
-            TestForgeError::internal(format!("Failed to parse query '{query_str}': {e}"))
-        })?;
+        let (query, parse_errors) = query_parser.parse_query_lenient(&normalized_query);
+        if !parse_errors.is_empty() {
+            debug!(
+                query = query_str,
+                errors = ?parse_errors,
+                "Query had invalid syntax; parsed leniently"
+            );
+        }
 
         let top_docs = searcher
             .search(&query, &TopDocs::with_limit(limit))
@@ -350,6 +356,33 @@ mod tests {
         let results = index.search("credit card", 10).unwrap();
         assert!(!results.is_empty());
         assert_eq!(results[0].symbol.name, "process_payment");
+    }
+
+    #[test]
+    fn search_tolerates_query_syntax_characters() {
+        let dir = TempDir::new().unwrap();
+        let mut index = TextIndex::open(dir.path()).unwrap();
+
+        let sym = make_test_symbol("login", "def login(username, password): pass");
+        index.add_symbol(&sym).unwrap();
+        index.commit().unwrap();
+
+        for query in [
+            "login(",
+            "login)",
+            "user:login",
+            "\"login",
+            "login AND",
+            "-",
+            "^",
+        ] {
+            let results = index.search(query, 10);
+            assert!(results.is_ok(), "query {query:?} should not fail");
+        }
+
+        let results = index.search("login(", 10).unwrap();
+        assert!(!results.is_empty(), "'login(' should still find `login`");
+        assert_eq!(results[0].symbol.name, "login");
     }
 
     #[test]

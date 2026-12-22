@@ -90,12 +90,19 @@ pub struct LlmConfig {
     /// Environment variable holding the API key.
     pub api_key_env: Option<String>,
 
-    /// Maximum tokens per generation request.
+    /// Maximum output tokens per generation request (thinking included).
     pub max_tokens: usize,
 
-    /// Sampling temperature.
-    pub temperature: f32,
+    /// Reasoning effort: `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`.
+    ///
+    /// Current Claude models no longer accept a sampling `temperature`;
+    /// effort is the knob that trades thoroughness against token spend.
+    /// An old `temperature` key in `config.toml` is ignored.
+    pub effort: String,
 }
+
+/// Accepted values for [`LlmConfig::effort`].
+pub const VALID_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Test generation preferences.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -173,10 +180,10 @@ impl Default for LlmConfig {
     fn default() -> Self {
         Self {
             provider: "claude".into(),
-            model: "claude-sonnet-4-20250514".into(),
+            model: "claude-opus-5-5".into(),
             api_key_env: Some("ANTHROPIC_API_KEY".into()),
-            max_tokens: 4096,
-            temperature: 0.2,
+            max_tokens: 16000,
+            effort: "high".into(),
         }
     }
 }
@@ -325,6 +332,22 @@ impl Config {
             });
         }
 
+        if !VALID_EFFORTS.contains(&self.llm.effort.as_str()) {
+            return Err(TestForgeError::ConfigInvalid {
+                message: format!(
+                    "Unknown llm.effort '{}'. Valid: {}",
+                    self.llm.effort,
+                    VALID_EFFORTS.join(", ")
+                ),
+            });
+        }
+
+        if self.llm.max_tokens == 0 {
+            return Err(TestForgeError::ConfigInvalid {
+                message: "llm.max_tokens must be > 0".into(),
+            });
+        }
+
         let valid_embed_providers = ["local", "openai"];
         if !valid_embed_providers.contains(&self.embeddings.provider.as_str()) {
             return Err(TestForgeError::ConfigInvalid {
@@ -405,6 +428,27 @@ mod tests {
         let mut config = Config::default();
         config.server.port = 0;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn validation_rejects_unknown_effort() {
+        let mut config = Config::default();
+        config.llm.effort = "extreme".into();
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn legacy_temperature_key_is_ignored() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[llm]\nprovider = \"claude\"\nmodel = \"claude-opus-5-5\"\ntemperature = 0.2\n",
+        )
+        .unwrap();
+
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.llm.effort, "high");
     }
 
     #[test]

@@ -32,13 +32,13 @@ pub struct GenTestsArgs {
     #[arg(long)]
     framework: Option<String>,
 
-    /// Include edge case analysis
-    #[arg(long, default_value = "true")]
-    edge_cases: bool,
+    /// Skip edge case analysis (overrides `generation.include_edge_cases`)
+    #[arg(long)]
+    no_edge_cases: bool,
 
-    /// Include mock/stub generation
-    #[arg(long, default_value = "true")]
-    mocks: bool,
+    /// Skip mock/stub generation (overrides `generation.include_mocks`)
+    #[arg(long)]
+    no_mocks: bool,
 
     /// Output directory for generated tests
     #[arg(short, long)]
@@ -48,17 +48,21 @@ pub struct GenTestsArgs {
     #[arg(long)]
     provider: Option<String>,
 
-    /// LLM model override
+    /// LLM model override (defaults to `llm.model`)
     #[arg(long)]
     model: Option<String>,
+
+    /// Reasoning effort override: low, medium, high, xhigh, max (defaults to `llm.effort`)
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(testforge_core::config::VALID_EFFORTS))]
+    effort: Option<String>,
 
     /// Preview generated tests without writing to disk
     #[arg(long)]
     dry_run: bool,
 
-    /// Maximum tokens for the LLM response
-    #[arg(long, default_value = "4096")]
-    max_tokens: usize,
+    /// Maximum output tokens for the LLM response (defaults to `llm.max_tokens`)
+    #[arg(long)]
+    max_tokens: Option<usize>,
 }
 
 pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
@@ -124,6 +128,18 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
         .clone()
         .unwrap_or_else(|| config.llm.provider.clone());
 
+    let model = args
+        .model
+        .clone()
+        .unwrap_or_else(|| config.llm.model.clone());
+    let effort = args
+        .effort
+        .clone()
+        .unwrap_or_else(|| config.llm.effort.clone());
+    let max_tokens = args.max_tokens.unwrap_or(config.llm.max_tokens);
+    let edge_cases = config.generation.include_edge_cases && !args.no_edge_cases;
+    let mocks = config.generation.include_mocks && !args.no_mocks;
+
     // Invoke the Python AI layer for each symbol
     let mut generated = 0;
     let mut failed = 0;
@@ -149,29 +165,41 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
             .arg(&framework)
             .arg("--provider")
             .arg(&provider)
+            .arg("--model")
+            .arg(&model)
+            .arg("--effort")
+            .arg(&effort)
             .arg("--max-tokens")
-            .arg(args.max_tokens.to_string());
+            .arg(max_tokens.to_string());
 
-        if args.edge_cases {
+        if edge_cases {
             cmd.arg("--edge-cases");
         }
-        if args.mocks {
+        if mocks {
             cmd.arg("--mocks");
         }
         if args.dry_run {
             cmd.arg("--dry-run");
-        }
-        if let Some(ref model) = args.model {
-            cmd.arg("--model").arg(model);
         }
         if !args.dry_run {
             cmd.arg("--output-dir")
                 .arg(output_path.to_str().unwrap_or("."));
         }
 
-        // Set PYTHONPATH to include the project's python/ directory
-        let python_path = project_root.join("python");
-        cmd.env("PYTHONPATH", python_path.to_str().unwrap_or(""));
+        // If the analysed project ships a `python/` directory (TestForge
+        // itself, in development), put it in front of PYTHONPATH without
+        // discarding the user's own entries. Otherwise rely on the installed
+        // `testforge_ai` package.
+        let python_dir = project_root.join("python");
+        if python_dir.is_dir() {
+            let mut paths = vec![python_dir];
+            if let Some(existing) = std::env::var_os("PYTHONPATH") {
+                paths.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(paths) {
+                cmd.env("PYTHONPATH", joined);
+            }
+        }
 
         let result = cmd.output();
 

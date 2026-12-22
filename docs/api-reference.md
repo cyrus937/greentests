@@ -1,5 +1,12 @@
 # API Reference
 
+> [!WARNING]
+> **The REST server is frozen** while the CLI and CI workflow are the priority.
+> It is not part of the default build (`cargo build -p testforge-cli --features server`)
+> and parts of this reference are out of date: routes with path parameters
+> (`/api/symbols/{name}`, `/api/generate-tests/{job_id}`, `/ws/progress/{job_id}`)
+> currently return 404, and the `temperature` field below is ignored.
+
 TestForge exposes a REST API for programmatic access from CI/CD pipelines,
 editor extensions, and custom integrations. The API server is implemented
 in Rust using Axum (Phase 4 of the roadmap).

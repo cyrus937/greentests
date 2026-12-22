@@ -5,6 +5,7 @@ pub mod gen_tests;
 pub mod index;
 pub mod init;
 pub mod search;
+#[cfg(feature = "server")]
 pub mod serve;
 pub mod status;
 
@@ -24,7 +25,8 @@ pub enum Command {
     /// Generate tests for a function, method, or file
     GenTests(gen_tests::GenTestsArgs),
 
-    /// Start the API server
+    /// Start the API server (frozen; requires the `server` build feature)
+    #[cfg(feature = "server")]
     Serve(serve::ServeArgs),
 
     /// Run CI/CD analysis (coverage gaps, report generation)
@@ -41,6 +43,7 @@ pub async fn execute(cmd: Command) -> anyhow::Result<()> {
         Command::Index(args) => index::run(args),
         Command::Search(args) => search::run(args),
         Command::GenTests(args) => gen_tests::run(args),
+        #[cfg(feature = "server")]
         Command::Serve(args) => serve::run(args).await,
         Command::Ci(args) => ci::run(args),
         Command::Status(args) => status::run(args),

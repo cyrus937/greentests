@@ -21,6 +21,7 @@ import shutil
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -141,14 +142,14 @@ class TestForgeBridge:
 
         return self._status_from_db()
 
-    def index_project(self, clean: bool = False) -> dict:
+    def index_project(self, clean: bool = False) -> dict[str, Any]:
         """
         Trigger a full index of the project.
 
         In SQLite mode, delegates to the testforge CLI if available.
         """
         if self._native:
-            return self._engine.index(clean)
+            return cast(dict[str, Any], self._engine.index(clean))
 
         cli = shutil.which("testforge")
         if cli is None:
@@ -300,7 +301,7 @@ class TestForgeBridge:
         )
 
 
-def _parse_symbol(data: dict) -> SymbolInfo:
+def _parse_symbol(data: dict[str, Any]) -> SymbolInfo:
     """Parse a symbol dict (from JSON or PyO3) into SymbolInfo."""
     return SymbolInfo(
         name=data.get("name", ""),
@@ -320,7 +321,7 @@ def _parse_symbol(data: dict) -> SymbolInfo:
     )
 
 
-def _parse_status(data: dict) -> IndexStatusInfo:
+def _parse_status(data: dict[str, Any]) -> IndexStatusInfo:
     """Parse a status dict into IndexStatusInfo."""
     return IndexStatusInfo(
         file_count=data.get("file_count", 0),

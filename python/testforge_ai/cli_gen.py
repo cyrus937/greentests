@@ -29,7 +29,13 @@ def main() -> int:
     parser.add_argument("--framework", default="pytest", help="Test framework")
     parser.add_argument("--provider", default="claude", help="LLM provider")
     parser.add_argument("--model", default=None, help="LLM model override")
-    parser.add_argument("--max-tokens", type=int, default=4096)
+    parser.add_argument(
+        "--effort",
+        default=None,
+        choices=["low", "medium", "high", "xhigh", "max"],
+        help="Reasoning effort override",
+    )
+    parser.add_argument("--max-tokens", type=int, default=None)
     parser.add_argument("--edge-cases", action="store_true")
     parser.add_argument("--mocks", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -153,6 +159,7 @@ def generate_tests(args: argparse.Namespace) -> dict[str, object]:
         prompt=full_prompt,
         provider=args.provider,
         model=args.model,
+        effort=args.effort,
         max_tokens=args.max_tokens,
     )
 
@@ -188,14 +195,20 @@ def _call_llm(
     prompt: str,
     provider: str,
     model: str | None,
-    max_tokens: int,
+    effort: str | None,
+    max_tokens: int | None,
 ) -> str:
     """Call the LLM and return raw output."""
     if provider == "claude":
-        from testforge_ai.generator.providers.claude import ClaudeProvider
+        from testforge_ai.generator.providers.claude import (
+            DEFAULT_EFFORT,
+            DEFAULT_MAX_TOKENS,
+            DEFAULT_MODEL,
+            ClaudeProvider,
+        )
 
-        client = ClaudeProvider(model=model) if model else ClaudeProvider()
-        return client.generate(prompt=prompt, max_tokens=max_tokens, temperature=0.2)
+        client = ClaudeProvider(model=model or DEFAULT_MODEL, effort=effort or DEFAULT_EFFORT)
+        return client.generate(prompt=prompt, max_tokens=max_tokens or DEFAULT_MAX_TOKENS)
 
     elif provider == "openai":
         raise NotImplementedError("OpenAI provider coming soon")

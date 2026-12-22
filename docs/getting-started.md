@@ -7,7 +7,7 @@ project, and running your first search and test generation.
 
 Before installing TestForge, make sure you have:
 
-- **Rust** ≥ 1.75 — Install from [rustup.rs](https://rustup.rs)
+- **Rust** ≥ 1.80 — Install from [rustup.rs](https://rustup.rs)
 - **Python** ≥ 3.10 — Check with `python3 --version`
 - **Git** — For cloning the repo and `.gitignore` support
 

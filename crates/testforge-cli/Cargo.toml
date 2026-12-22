@@ -10,11 +10,17 @@ description = "Command-line interface for TestForge"
 name = "testforge"
 path = "src/main.rs"
 
+[features]
+default = []
+# The REST server is frozen while the CLI/CI workflow is the priority.
+# Build it explicitly with `cargo build -p testforge-cli --features server`.
+server = ["dep:testforge-server"]
+
 [dependencies]
 testforge-core = { path = "../testforge-core" }
 testforge-indexer = { path = "../testforge-indexer" }
 testforge-search = { path = "../testforge-search" }
-testforge-server = { path = "../testforge-server" }
+testforge-server = { path = "../testforge-server", optional = true }
 
 clap.workspace = true
 colored.workspace = true

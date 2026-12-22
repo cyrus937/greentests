@@ -1,21 +1,45 @@
 """
 Anthropic Claude LLM provider for test generation.
 
-Handles API authentication, request formatting, rate limiting,
-and response parsing for the Claude Messages API.
+Handles client setup, request formatting and response parsing for the
+Claude Messages API.
+
+Current Claude models no longer accept sampling parameters such as
+``temperature``: output depth is controlled with ``effort`` instead, and
+thinking is adaptive (the model decides how much to reason).
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Default model for test generation — Sonnet offers the best
-# balance of quality and speed for code generation tasks.
-DEFAULT_MODEL = "claude-sonnet-4-20250514"
+# Default model for test generation.
+DEFAULT_MODEL = "claude-opus-5-5"
+
+# Default reasoning effort. Test generation is code work, where higher
+# effort pays off; lower it in the config to reduce cost.
+DEFAULT_EFFORT = "high"
+
+VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+# Thinking tokens count against max_tokens, so leave room for them.
+DEFAULT_MAX_TOKENS = 16000
+
+# Server-side fallback: if the model declines a request for policy reasons,
+# the API retries it on the model's default fallback inside the same call.
+_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+_DEFAULT_SYSTEM_PROMPT = (
+    "You are an expert software engineer specializing in writing "
+    "comprehensive, well-structured tests. Output only code."
+)
+
+
+class LlmRefusalError(RuntimeError):
+    """Raised when the model (and its fallback) declined the request."""
 
 
 class ClaudeProvider:
@@ -25,24 +49,29 @@ class ClaudeProvider:
     Parameters
     ----------
     api_key : str or None
-        Anthropic API key. If None, reads from ``ANTHROPIC_API_KEY`` env var.
+        Anthropic API key. If None, the SDK resolves credentials itself
+        (``ANTHROPIC_API_KEY``, ``ANTHROPIC_AUTH_TOKEN`` or an
+        ``ant auth login`` profile).
     model : str
-        Model identifier. Defaults to Claude Sonnet.
+        Model identifier. Defaults to :data:`DEFAULT_MODEL`.
+    effort : str
+        Reasoning effort: ``low``, ``medium``, ``high``, ``xhigh`` or ``max``.
     """
 
     def __init__(
         self,
         api_key: str | None = None,
         model: str = DEFAULT_MODEL,
+        effort: str = DEFAULT_EFFORT,
     ):
-        self._api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
-        if not self._api_key:
+        if effort not in VALID_EFFORTS:
             raise ValueError(
-                "Anthropic API key required. Set ANTHROPIC_API_KEY environment "
-                "variable or pass api_key parameter."
+                f"Unknown effort '{effort}'. Valid: {', '.join(VALID_EFFORTS)}"
             )
 
+        self._api_key = api_key
         self._model = model
+        self._effort = effort
         self._client: Any | None = None
 
     def _get_client(self) -> Any:
@@ -55,7 +84,10 @@ class ClaudeProvider:
                     "anthropic package required. Install with: pip install anthropic"
                 ) from exc
 
-            self._client = anthropic.Anthropic(api_key=self._api_key)
+            if self._api_key:
+                self._client = anthropic.Anthropic(api_key=self._api_key)
+            else:
+                self._client = anthropic.Anthropic()
             logger.debug("Anthropic client initialized (model=%s)", self._model)
 
         return self._client
@@ -63,8 +95,7 @@ class ClaudeProvider:
     def generate(
         self,
         prompt: str,
-        max_tokens: int = 4096,
-        temperature: float = 0.2,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         system: str | None = None,
     ) -> str:
         """
@@ -75,9 +106,7 @@ class ClaudeProvider:
         prompt : str
             The user message / prompt.
         max_tokens : int
-            Maximum tokens in the response.
-        temperature : float
-            Sampling temperature (0.0 = deterministic, 1.0 = creative).
+            Maximum output tokens, thinking included.
         system : str or None
             Optional system prompt override.
 
@@ -85,36 +114,52 @@ class ClaudeProvider:
         -------
         str
             The generated text response.
+
+        Raises
+        ------
+        LlmRefusalError
+            If the request was declined for policy reasons.
         """
         client = self._get_client()
 
-        system_prompt = system or (
-            "You are an expert software engineer specializing in writing "
-            "comprehensive, well-structured tests. Output only code."
-        )
-
         logger.info(
-            "Calling Claude API (model=%s, max_tokens=%d, temp=%.1f)",
+            "Calling Claude API (model=%s, effort=%s, max_tokens=%d)",
             self._model,
+            self._effort,
             max_tokens,
-            temperature,
         )
 
-        message = client.messages.create(
+        message = client.beta.messages.create(
             model=self._model,
             max_tokens=max_tokens,
-            temperature=temperature,
-            system=system_prompt,
+            system=system or _DEFAULT_SYSTEM_PROMPT,
+            thinking={"type": "adaptive"},
+            output_config={"effort": self._effort},
+            betas=[_FALLBACK_BETA],
+            fallbacks="default",
             messages=[{"role": "user", "content": prompt}],
         )
 
-        # Extract text from response
-        text_parts = []
-        for block in message.content:
-            if block.type == "text":
-                text_parts.append(block.text)
+        if message.stop_reason == "refusal":
+            details = getattr(message, "stop_details", None)
+            category = getattr(details, "category", None) if details else None
+            raise LlmRefusalError(
+                f"The model declined to generate tests (category: {category or 'unknown'})."
+            )
 
+        text_parts = [block.text for block in message.content if block.type == "text"]
         result = "\n".join(text_parts)
+
+        if message.stop_reason == "max_tokens":
+            logger.warning(
+                "WARNING: response truncated at max_tokens=%d; "
+                "increase llm.max_tokens or use --max-tokens",
+                max_tokens,
+            )
+
+        if message.model != self._model:
+            logger.info("Request served by fallback model %s", message.model)
+
         logger.info(
             "Response received (%d chars, %d input tokens, %d output tokens)",
             len(result),
@@ -127,3 +172,7 @@ class ClaudeProvider:
     @property
     def model_name(self) -> str:
         return self._model
+
+    @property
+    def effort(self) -> str:
+        return self._effort

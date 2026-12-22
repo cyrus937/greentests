@@ -16,7 +16,7 @@ from typing import Any
 from testforge_ai.bridge import SymbolInfo, TestForgeBridge
 from testforge_ai.generator.prompts.edge_cases import build_edge_case_prompt
 from testforge_ai.generator.prompts.unit_test import build_unit_test_prompt
-from testforge_ai.generator.providers.claude import ClaudeProvider
+from testforge_ai.generator.providers.claude import DEFAULT_MAX_TOKENS, ClaudeProvider
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +29,7 @@ class GenerationRequest:
     test_framework: str = "pytest"
     include_edge_cases: bool = True
     include_mocks: bool = True
-    max_tokens: int = 4096
-    temperature: float = 0.2
+    max_tokens: int = DEFAULT_MAX_TOKENS
 
 
 @dataclass
@@ -163,7 +162,6 @@ class TestGenerator:
         raw_output = self.provider.generate(
             prompt=prompt,
             max_tokens=request.max_tokens,
-            temperature=request.temperature,
         )
 
         # 5. Post-process

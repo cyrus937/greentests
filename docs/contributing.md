@@ -9,7 +9,7 @@ changes.
 
 ### Prerequisites
 
-- **Rust** ≥ 1.75 with `rustfmt` and `clippy` (`rustup component add rustfmt clippy`)
+- **Rust** ≥ 1.80 with `rustfmt` and `clippy` (`rustup component add rustfmt clippy`)
 - **Python** ≥ 3.10
 - **maturin** (`pip install maturin`)
 - **Git**
@@ -225,8 +225,8 @@ Then add integration tests that verify:
 
 1. Create a new provider in `python/testforge_ai/generator/providers/`
 2. Implement the same interface as `ClaudeProvider`:
-   - `__init__(api_key, model)`
-   - `generate(prompt, max_tokens, temperature) -> str`
+   - `__init__(api_key, model, effort)`
+   - `generate(prompt, max_tokens, system=None) -> str`
 3. Register the provider in `TestGenerator._init_provider()`
 4. Add the provider name to config validation in
    `crates/testforge-core/src/config.rs`
