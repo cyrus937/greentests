@@ -5,8 +5,9 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock* ./
 COPY crates/ crates/
 
-# Build release binary
-RUN cargo build --release --bin testforge \
+# Build release binary. The `server` feature is needed for `testforge serve`
+# (used by docker-compose); the REST server is frozen but kept buildable.
+RUN cargo build --release -p testforge-cli --features server --bin testforge \
     && strip target/release/testforge
 
 # ── Stage 2: Python + final image ─────────────────────────────────────

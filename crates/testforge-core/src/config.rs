@@ -102,7 +102,26 @@ pub struct LlmConfig {
 }
 
 /// Accepted values for [`LlmConfig::effort`].
+///
+/// Keep in sync with `VALID_EFFORTS` in
+/// `python/testforge_ai/generator/providers/claude.py` (a Python test checks it).
 pub const VALID_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Default LLM model.
+pub const DEFAULT_LLM_MODEL: &str = "claude-opus-5-5";
+
+/// Default output budget (thinking included).
+pub const DEFAULT_LLM_MAX_TOKENS: usize = 16000;
+
+/// Model written by `testforge init` up to v0.1.0. It does not accept
+/// adaptive thinking or `effort`, so it is replaced when a config is loaded.
+pub const LEGACY_DEFAULT_LLM_MODEL: &str = "claude-sonnet-4-20250514";
+
+/// `max_tokens` written by `testforge init` up to v0.1.0.
+pub const LEGACY_DEFAULT_LLM_MAX_TOKENS: usize = 4096;
+
+/// Below this budget, adaptive thinking often leaves no room for the answer.
+pub const MIN_RECOMMENDED_LLM_MAX_TOKENS: usize = 8192;
 
 /// Test generation preferences.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,9 +199,9 @@ impl Default for LlmConfig {
     fn default() -> Self {
         Self {
             provider: "claude".into(),
-            model: "claude-opus-5-5".into(),
+            model: DEFAULT_LLM_MODEL.into(),
             api_key_env: Some("ANTHROPIC_API_KEY".into()),
-            max_tokens: 16000,
+            max_tokens: DEFAULT_LLM_MAX_TOKENS,
             effort: "high".into(),
         }
     }
@@ -238,9 +257,49 @@ impl Config {
         }
 
         let content = std::fs::read_to_string(path)?;
-        let config: Config = toml::from_str(&content)?;
+        let mut config: Config = toml::from_str(&content)?;
+        for note in config.upgrade_legacy_defaults() {
+            tracing::warn!("{} ({})", note, path.display());
+        }
         config.validate()?;
         Ok(config)
+    }
+
+    /// Replace defaults written by older versions of `testforge init`.
+    ///
+    /// `init` saves every default value, so configs created up to v0.1.0
+    /// still name a model that rejects adaptive thinking and `effort`, with
+    /// a `max_tokens` too small for thinking. Those untouched defaults are
+    /// upgraded in memory (the file is not rewritten). A small `max_tokens`
+    /// set on purpose with a current model only triggers a warning.
+    ///
+    /// Returns one human-readable note per change or warning.
+    pub fn upgrade_legacy_defaults(&mut self) -> Vec<String> {
+        let mut notes = Vec::new();
+
+        if self.llm.model == LEGACY_DEFAULT_LLM_MODEL {
+            notes.push(format!(
+                "llm.model '{LEGACY_DEFAULT_LLM_MODEL}' is an old default that no longer works \
+                 with test generation; using '{DEFAULT_LLM_MODEL}'. Update config.toml to silence this"
+            ));
+            self.llm.model = DEFAULT_LLM_MODEL.into();
+
+            if self.llm.max_tokens == LEGACY_DEFAULT_LLM_MAX_TOKENS {
+                notes.push(format!(
+                    "llm.max_tokens {LEGACY_DEFAULT_LLM_MAX_TOKENS} is an old default too small \
+                     for adaptive thinking; using {DEFAULT_LLM_MAX_TOKENS}"
+                ));
+                self.llm.max_tokens = DEFAULT_LLM_MAX_TOKENS;
+            }
+        } else if self.llm.max_tokens < MIN_RECOMMENDED_LLM_MAX_TOKENS {
+            notes.push(format!(
+                "llm.max_tokens {} leaves little room once thinking is counted; \
+                 generated tests may be truncated (recommended: {DEFAULT_LLM_MAX_TOKENS})",
+                self.llm.max_tokens
+            ));
+        }
+
+        notes
     }
 
     /// Write the configuration to a TOML file.
@@ -435,6 +494,58 @@ mod tests {
         let mut config = Config::default();
         config.llm.effort = "extreme".into();
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn legacy_init_defaults_are_upgraded_on_load() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        // What `testforge init` wrote up to v0.1.0.
+        std::fs::write(
+            &path,
+            "[llm]\nprovider = \"claude\"\nmodel = \"claude-sonnet-4-20250514\"\n\
+             api_key_env = \"ANTHROPIC_API_KEY\"\nmax_tokens = 4096\ntemperature = 0.2\n",
+        )
+        .unwrap();
+
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.llm.model, DEFAULT_LLM_MODEL);
+        assert_eq!(config.llm.max_tokens, DEFAULT_LLM_MAX_TOKENS);
+        assert_eq!(config.llm.effort, "high");
+
+        // The file itself is left untouched.
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(on_disk.contains(LEGACY_DEFAULT_LLM_MODEL));
+    }
+
+    #[test]
+    fn legacy_model_with_custom_max_tokens_keeps_the_budget() {
+        let mut config = Config::default();
+        config.llm.model = LEGACY_DEFAULT_LLM_MODEL.into();
+        config.llm.max_tokens = 32000;
+
+        let notes = config.upgrade_legacy_defaults();
+        assert_eq!(config.llm.model, DEFAULT_LLM_MODEL);
+        assert_eq!(config.llm.max_tokens, 32000);
+        assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn small_max_tokens_with_current_model_only_warns() {
+        let mut config = Config::default();
+        config.llm.max_tokens = 4096;
+
+        let notes = config.upgrade_legacy_defaults();
+        assert_eq!(config.llm.max_tokens, 4096);
+        assert_eq!(config.llm.model, DEFAULT_LLM_MODEL);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("truncated"));
+    }
+
+    #[test]
+    fn current_defaults_need_no_upgrade() {
+        let mut config = Config::default();
+        assert!(config.upgrade_legacy_defaults().is_empty());
     }
 
     #[test]

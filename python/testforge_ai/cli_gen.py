@@ -15,9 +15,24 @@ import argparse
 import json
 import logging
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+from testforge_ai.generator.providers.claude import (
+    DEFAULT_EFFORT,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MODEL,
+    VALID_EFFORTS,
+    LlmConfigurationError,
+)
+
 logger = logging.getLogger("testforge_ai.gen")
+
+# Exit code for a configuration problem that affects every symbol (missing
+# credentials, unknown provider): the Rust CLI stops instead of retrying the
+# next symbol. Keep in sync with `PYTHON_CONFIG_ERROR_EXIT_CODE` in
+# `crates/testforge-core/src/python_env.rs` (a test checks it).
+CONFIG_ERROR_EXIT_CODE = 3
 
 
 def main() -> int:
@@ -32,10 +47,15 @@ def main() -> int:
     parser.add_argument(
         "--effort",
         default=None,
-        choices=["low", "medium", "high", "xhigh", "max"],
+        choices=list(VALID_EFFORTS),
         help="Reasoning effort override",
     )
     parser.add_argument("--max-tokens", type=int, default=None)
+    parser.add_argument(
+        "--api-key-env",
+        default=None,
+        help="Environment variable holding the API key (llm.api_key_env)",
+    )
     parser.add_argument("--edge-cases", action="store_true")
     parser.add_argument("--mocks", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -61,6 +81,11 @@ def main() -> int:
 
         return 0
 
+    except LlmConfigurationError as e:
+        logger.error("%s", e)
+        print(json.dumps({"error": str(e), "kind": "configuration"}), file=sys.stderr)
+        return CONFIG_ERROR_EXIT_CODE
+
     except Exception as e:
         logger.error("Generation failed: %s", e)
         print(json.dumps({"error": str(e)}), file=sys.stderr)
@@ -77,6 +102,16 @@ def generate_tests(args: argparse.Namespace) -> dict[str, object]:
     from testforge_ai.generator.prompts.integration import build_integration_prompt
     from testforge_ai.generator.prompts.mock_builder import build_mock_prompt
     from testforge_ai.generator.prompts.unit_test import build_unit_test_prompt
+
+    # Set up the LLM first: a missing credential or unknown provider should
+    # fail before any indexing or prompt work.
+    llm = build_llm(
+        provider=args.provider,
+        model=args.model,
+        effort=args.effort,
+        max_tokens=args.max_tokens,
+        api_key_env=args.api_key_env,
+    )
 
     project_root = Path(args.project).resolve()
     bridge = TestForgeBridge(project_root)
@@ -155,13 +190,7 @@ def generate_tests(args: argparse.Namespace) -> dict[str, object]:
     logger.info("Prompt: %d chars, %d sections", len(full_prompt), len(prompt_parts))
 
     # 5. Call LLM
-    source = _call_llm(
-        prompt=full_prompt,
-        provider=args.provider,
-        model=args.model,
-        effort=args.effort,
-        max_tokens=args.max_tokens,
-    )
+    source = llm(full_prompt)
 
     # 6. Post-process
     processor = PostProcessor(language=target.language, framework=args.framework)
@@ -191,37 +220,47 @@ def generate_tests(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
-def _call_llm(
-    prompt: str,
+def build_llm(
     provider: str,
-    model: str | None,
-    effort: str | None,
-    max_tokens: int | None,
-) -> str:
-    """Call the LLM and return raw output."""
+    model: str | None = None,
+    effort: str | None = None,
+    max_tokens: int | None = None,
+    api_key_env: str | None = None,
+) -> Callable[[str], str]:
+    """
+    Create the LLM call for ``provider``, checking its setup up front.
+
+    Returns a function that takes the prompt and returns the raw output.
+
+    Raises
+    ------
+    LlmConfigurationError
+        For an unknown or unavailable provider, or missing credentials.
+    """
     if provider == "claude":
-        from testforge_ai.generator.providers.claude import (
-            DEFAULT_EFFORT,
-            DEFAULT_MAX_TOKENS,
-            DEFAULT_MODEL,
-            ClaudeProvider,
+        from testforge_ai.generator.providers.claude import ClaudeProvider
+
+        client = ClaudeProvider(
+            model=model or DEFAULT_MODEL,
+            effort=effort or DEFAULT_EFFORT,
+            api_key_env=api_key_env,
         )
+        client.check_credentials()
+        budget = max_tokens or DEFAULT_MAX_TOKENS
 
-        client = ClaudeProvider(model=model or DEFAULT_MODEL, effort=effort or DEFAULT_EFFORT)
-        return client.generate(prompt=prompt, max_tokens=max_tokens or DEFAULT_MAX_TOKENS)
+        def call_claude(prompt: str) -> str:
+            return client.generate(prompt=prompt, max_tokens=budget)
 
-    elif provider == "openai":
-        raise NotImplementedError("OpenAI provider coming soon")
+        return call_claude
 
-    elif provider == "local":
-        raise NotImplementedError("Local model provider coming soon")
-
-    elif provider == "mock":
+    if provider == "mock":
         # For testing — returns a canned response
-        return _mock_response(prompt)
+        return _mock_response
 
-    else:
-        raise ValueError(f"Unknown provider: {provider}")
+    if provider in ("openai", "local"):
+        raise LlmConfigurationError(f"The '{provider}' provider is not implemented yet.")
+
+    raise LlmConfigurationError(f"Unknown provider: {provider}")
 
 
 def _mock_response(prompt: str) -> str:

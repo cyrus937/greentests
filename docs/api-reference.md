@@ -216,8 +216,7 @@ POST /api/generate-tests
   "framework": "pytest",
   "include_edge_cases": true,
   "include_mocks": true,
-  "max_tokens": 4096,
-  "temperature": 0.2
+  "max_tokens": 16000
 }
 ```
 
@@ -227,8 +226,8 @@ POST /api/generate-tests
 | `framework` | string | from config | Test framework to use |
 | `include_edge_cases` | boolean | `true` | Analyze and test edge cases |
 | `include_mocks` | boolean | `true` | Generate mock setups |
-| `max_tokens` | integer | `4096` | Max LLM response tokens |
-| `temperature` | float | `0.2` | LLM sampling temperature |
+| `max_tokens` | integer | `llm.max_tokens` | Max LLM output tokens (thinking included) |
+| `temperature` | float | — | Ignored (kept for compatibility; see `llm.effort`) |
 
 **Response** `202 Accepted`
 

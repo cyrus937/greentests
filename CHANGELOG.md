@@ -17,7 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `generation.include_edge_cases` / `include_mocks`.
 - `gen-tests --edge-cases` / `--mocks` (always on, impossible to disable) are
   replaced by `--no-edge-cases` / `--no-mocks`.
-- `gen-tests` no longer overwrites the user's `PYTHONPATH`.
+- `gen-tests` no longer overwrites the user's `PYTHONPATH` (the REST server
+  route neither); both forward `llm.model`, `llm.effort`, `llm.max_tokens`
+  and `llm.api_key_env` to the Python layer.
+- Configs written by `testforge init` up to v0.1.0 are upgraded when loaded:
+  the old default model `claude-sonnet-4-20250514` (which rejects adaptive
+  thinking and `effort`) becomes `claude-opus-5-5`, and the old default
+  `max_tokens = 4096` becomes 16000, with a warning. The file is not
+  rewritten. A `max_tokens` below 8192 with a current model only warns.
+- Missing Anthropic credentials are reported once, up front, with a clear
+  message; `gen-tests` then stops instead of failing every symbol.
+- A response cut off at `max_tokens` (or with no text left after thinking)
+  is now reported as a failure instead of writing an empty or partial test
+  file.
 - The REST server and the VS Code extension are frozen: the server is behind
   the `server` cargo feature of `testforge-cli` and out of the default build.
 - Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
@@ -28,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python CI is now blocking (ruff, mypy, pytest) and runs the CLI end-to-end
   tests against a freshly built binary.
 - `Cargo.lock` is no longer listed in `.gitignore`.
+- The Docker image builds the `server` feature again, so
+  `docker compose` can run `testforge serve`.
 
 ## [0.1.0] — 2025-01-15
 

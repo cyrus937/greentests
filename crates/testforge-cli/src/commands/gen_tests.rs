@@ -11,7 +11,7 @@ use std::time::Instant;
 use clap::Args;
 use colored::Colorize;
 use testforge_core::models::SymbolKind;
-use testforge_core::Config;
+use testforge_core::{python_env, Config};
 use testforge_indexer::Indexer;
 
 #[derive(Args)]
@@ -185,21 +185,11 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
             cmd.arg("--output-dir")
                 .arg(output_path.to_str().unwrap_or("."));
         }
-
-        // If the analysed project ships a `python/` directory (TestForge
-        // itself, in development), put it in front of PYTHONPATH without
-        // discarding the user's own entries. Otherwise rely on the installed
-        // `testforge_ai` package.
-        let python_dir = project_root.join("python");
-        if python_dir.is_dir() {
-            let mut paths = vec![python_dir];
-            if let Some(existing) = std::env::var_os("PYTHONPATH") {
-                paths.extend(std::env::split_paths(&existing));
-            }
-            if let Ok(joined) = std::env::join_paths(paths) {
-                cmd.env("PYTHONPATH", joined);
-            }
+        if let Some(ref api_key_env) = config.llm.api_key_env {
+            cmd.arg("--api-key-env").arg(api_key_env);
         }
+
+        python_env::configure_python_command(&mut cmd, &project_root);
 
         let result = cmd.output();
 
@@ -249,6 +239,23 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
                             }
                         }
                     }
+                } else if output.status.code() == Some(python_env::PYTHON_CONFIG_ERROR_EXIT_CODE) {
+                    // Configuration problem (e.g. no API credentials): every
+                    // other symbol would fail the same way, so stop here.
+                    failed += 1;
+                    println!("    {} {}", "✗".red(), "Configuration error".red().bold());
+                    for line in stderr.lines().filter(|l| !l.trim_start().starts_with('{')) {
+                        println!("      {}", line);
+                    }
+                    let remaining = symbols.len() - generated - failed;
+                    if remaining > 0 {
+                        println!(
+                            "    {} Skipped the remaining {} symbol(s)",
+                            "○".yellow(),
+                            remaining
+                        );
+                    }
+                    break;
                 } else {
                     failed += 1;
                     println!("    {} Failed for {}", "✗".red(), sym.qualified_name.red());

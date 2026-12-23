@@ -12,6 +12,7 @@ thinking is adaptive (the model decides how much to reason).
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,14 @@ class LlmRefusalError(RuntimeError):
     """Raised when the model (and its fallback) declined the request."""
 
 
+class LlmTruncatedError(RuntimeError):
+    """Raised when the response hit ``max_tokens`` before it was complete."""
+
+
+class LlmConfigurationError(RuntimeError):
+    """Raised for a setup problem that affects every request (e.g. no credentials)."""
+
+
 class ClaudeProvider:
     """
     LLM provider backed by the Anthropic Claude API.
@@ -56,6 +65,9 @@ class ClaudeProvider:
         Model identifier. Defaults to :data:`DEFAULT_MODEL`.
     effort : str
         Reasoning effort: ``low``, ``medium``, ``high``, ``xhigh`` or ``max``.
+    api_key_env : str or None
+        Name of an environment variable holding the API key
+        (``llm.api_key_env`` in the config). Used when ``api_key`` is None.
     """
 
     def __init__(
@@ -63,11 +75,16 @@ class ClaudeProvider:
         api_key: str | None = None,
         model: str = DEFAULT_MODEL,
         effort: str = DEFAULT_EFFORT,
+        api_key_env: str | None = None,
     ):
         if effort not in VALID_EFFORTS:
             raise ValueError(
                 f"Unknown effort '{effort}'. Valid: {', '.join(VALID_EFFORTS)}"
             )
+
+        self._api_key_env = api_key_env
+        if api_key is None and api_key_env:
+            api_key = os.environ.get(api_key_env) or None
 
         self._api_key = api_key
         self._model = model
@@ -84,13 +101,46 @@ class ClaudeProvider:
                     "anthropic package required. Install with: pip install anthropic"
                 ) from exc
 
-            if self._api_key:
-                self._client = anthropic.Anthropic(api_key=self._api_key)
-            else:
-                self._client = anthropic.Anthropic()
+            credentials_error = getattr(anthropic, "CredentialsError", anthropic.AnthropicError)
+            try:
+                if self._api_key:
+                    self._client = anthropic.Anthropic(api_key=self._api_key)
+                else:
+                    self._client = anthropic.Anthropic()
+            except credentials_error as exc:
+                # e.g. ANTHROPIC_CONFIG_DIR / ANTHROPIC_PROFILE pointing at a
+                # profile that does not exist.
+                raise LlmConfigurationError(
+                    f"Anthropic credentials could not be loaded ({exc}). {self._credentials_hint()}"
+                ) from exc
             logger.debug("Anthropic client initialized (model=%s)", self._model)
 
         return self._client
+
+    def check_credentials(self) -> None:
+        """
+        Fail fast with a clear message when no credentials can be found.
+
+        Raises
+        ------
+        LlmConfigurationError
+            If neither an API key, an auth token nor a credential provider
+            (``ant auth login`` profile, workload identity) is available.
+        """
+        client = self._get_client()
+        if (
+            getattr(client, "api_key", None) is None
+            and getattr(client, "auth_token", None) is None
+            and getattr(client, "credentials", None) is None
+        ):
+            raise LlmConfigurationError(
+                f"No Anthropic credentials found. {self._credentials_hint()}"
+            )
+
+    def _credentials_hint(self) -> str:
+        if self._api_key_env and self._api_key_env != "ANTHROPIC_API_KEY":
+            return f"Set {self._api_key_env} (llm.api_key_env), or run `ant auth login`."
+        return "Set ANTHROPIC_API_KEY, or run `ant auth login`."
 
     def generate(
         self,
@@ -119,6 +169,9 @@ class ClaudeProvider:
         ------
         LlmRefusalError
             If the request was declined for policy reasons.
+        LlmTruncatedError
+            If the response stopped at ``max_tokens``: the generated code
+            would be incomplete (or empty, if thinking used the whole budget).
         """
         client = self._get_client()
 
@@ -147,17 +200,16 @@ class ClaudeProvider:
                 f"The model declined to generate tests (category: {category or 'unknown'})."
             )
 
+        if message.stop_reason == "max_tokens":
+            raise LlmTruncatedError(
+                f"Response truncated at max_tokens={max_tokens} (thinking included); "
+                "increase llm.max_tokens or pass --max-tokens."
+            )
+
         text_parts = [block.text for block in message.content if block.type == "text"]
         result = "\n".join(text_parts)
 
-        if message.stop_reason == "max_tokens":
-            logger.warning(
-                "WARNING: response truncated at max_tokens=%d; "
-                "increase llm.max_tokens or use --max-tokens",
-                max_tokens,
-            )
-
-        if message.model != self._model:
+        if _served_by_fallback(message):
             logger.info("Request served by fallback model %s", message.model)
 
         logger.info(
@@ -176,3 +228,14 @@ class ClaudeProvider:
     @property
     def effort(self) -> str:
         return self._effort
+
+
+def _served_by_fallback(message: Any) -> bool:
+    """True when a server-side fallback model produced (part of) the answer.
+
+    Relies on the usage iterations reported by the API rather than comparing
+    model ids, which can legitimately differ (aliases resolve to full ids).
+    """
+    usage = getattr(message, "usage", None)
+    iterations = getattr(usage, "iterations", None) or []
+    return any(getattr(entry, "type", None) == "fallback_message" for entry in iterations)

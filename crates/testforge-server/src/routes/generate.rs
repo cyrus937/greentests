@@ -20,20 +20,18 @@ pub struct GenerateRequest {
     pub include_edge_cases: bool,
     #[serde(default)]
     pub include_mocks: bool,
-    #[serde(default = "default_max_tokens")]
-    pub max_tokens: usize,
-    #[serde(default = "default_temperature")]
-    pub temperature: f32,
+    /// Output budget; defaults to `llm.max_tokens` from the config.
+    #[serde(default)]
+    pub max_tokens: Option<usize>,
+    /// Accepted for backward compatibility and ignored: current Claude
+    /// models no longer take a sampling temperature (see `llm.effort`).
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub temperature: Option<f32>,
 }
 
 fn default_framework() -> String {
     "pytest".into()
-}
-fn default_max_tokens() -> usize {
-    4096
-}
-fn default_temperature() -> f32 {
-    0.2
 }
 
 #[derive(Serialize)]
@@ -113,15 +111,8 @@ pub async fn generate_tests(
         });
 
         // Invoke Python backend
-        let result = invoke_python_gen(
-            &state_clone.project_root,
-            &req.target,
-            &req.framework,
-            req.include_edge_cases,
-            req.include_mocks,
-            req.max_tokens,
-        )
-        .await;
+        let result =
+            invoke_python_gen(&state_clone.project_root, &req, &state_clone.config.llm).await;
 
         let response = match result {
             Ok(gen_result) => {
@@ -212,14 +203,18 @@ impl Clone for GenerateResultResponse {
 }
 
 /// Invoke the Python test generation backend via subprocess.
+///
+/// Generation options come from the request; the model, effort, API key
+/// variable and default output budget come from the `[llm]` config.
 async fn invoke_python_gen(
     project_root: &std::path::Path,
-    target: &str,
-    framework: &str,
-    edge_cases: bool,
-    mocks: bool,
-    max_tokens: usize,
+    req: &GenerateRequest,
+    llm: &testforge_core::config::LlmConfig,
 ) -> Result<GenerateResult, String> {
+    let target = req.target.as_str();
+    let framework = req.framework.as_str();
+    let max_tokens = req.max_tokens.unwrap_or(llm.max_tokens);
+
     let mut cmd = tokio::process::Command::new("python3");
     cmd.arg("-m")
         .arg("testforge_ai.cli_gen")
@@ -229,18 +224,30 @@ async fn invoke_python_gen(
         .arg(target)
         .arg("--framework")
         .arg(framework)
+        .arg("--model")
+        .arg(&llm.model)
+        .arg("--effort")
+        .arg(&llm.effort)
         .arg("--max-tokens")
         .arg(max_tokens.to_string());
 
-    if edge_cases {
+    if let Some(ref api_key_env) = llm.api_key_env {
+        cmd.arg("--api-key-env").arg(api_key_env);
+    }
+
+    if req.include_edge_cases {
         cmd.arg("--edge-cases");
     }
-    if mocks {
+    if req.include_mocks {
         cmd.arg("--mocks");
     }
 
-    let python_path = project_root.join("python");
-    cmd.env("PYTHONPATH", python_path.to_str().unwrap_or(""));
+    if let Some(value) = testforge_core::python_env::pythonpath_with_project_dir(
+        project_root,
+        std::env::var_os("PYTHONPATH"),
+    ) {
+        cmd.env("PYTHONPATH", value);
+    }
 
     let output = cmd
         .output()
