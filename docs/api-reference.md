@@ -9,7 +9,7 @@
 
 GreenTests exposes a REST API for programmatic access from CI/CD pipelines,
 editor extensions, and custom integrations. The API server is implemented
-in Rust using Axum (Phase 4 of the roadmap).
+in Rust using Axum. It is frozen until the command line is solid.
 
 ## Starting the Server
 

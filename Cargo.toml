@@ -23,7 +23,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Cyrille"]
 license = "MIT"
-repository = "https://github.com/cyrus937/testforge"
+repository = "https://github.com/cyrus937/greentests"
 description = "Semantic code search and AI-powered test generation"
 rust-version = "1.80"
 

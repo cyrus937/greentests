@@ -132,4 +132,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Linux x86/ARM/musl, macOS x86/ARM, Windows), Python wheel build,
   Docker multi-arch image, automated GitHub Release creation
 
-[0.1.0]: https://github.com/cyrus937/testforge/releases/tag/v0.1.0
+[0.1.0]: https://github.com/cyrus937/greentests/releases/tag/v0.1.0

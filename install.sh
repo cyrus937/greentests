@@ -2,7 +2,7 @@
 # GreenTests installer — builds and installs from source.
 #
 # Usage:
-#   curl -sSf https://raw.githubusercontent.com/cyrus937/testforge/main/install.sh | bash
+#   curl -sSf https://raw.githubusercontent.com/cyrus937/greentests/main/install.sh | bash
 #   # or
 #   ./install.sh
 

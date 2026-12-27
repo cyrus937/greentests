@@ -22,8 +22,8 @@ Optional (for AI features):
 
 ```bash
 # Clone the repository
-git clone https://github.com/cyrus937/testforge.git
-cd testforge
+git clone https://github.com/cyrus937/greentests.git
+cd greentests
 
 # Build the Rust CLI
 cargo build --release

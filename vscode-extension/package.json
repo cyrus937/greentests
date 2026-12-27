@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/cyrus937/testforge"
+    "url": "https://github.com/cyrus937/greentests"
   },
   "engines": {
     "vscode": "^1.85.0"
