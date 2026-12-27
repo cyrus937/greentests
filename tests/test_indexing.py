@@ -164,7 +164,7 @@ class TestGenTestsExitCode:
         project = tmp_path / "project"
         shutil.copytree(FLASK_APP, project)
         for command in (("init",), ("index", ".")):
-            result = testforge_cli(*command, cwd=project)
+            result = greentests_cli(*command, cwd=project)
             assert result.returncode == 0, result.stderr
         return project
 
@@ -193,7 +193,7 @@ class TestGenTestsExitCode:
         fake_python.chmod(0o755)
         monkeypatch.setenv("PATH", str(fake_bin), prepend=os.pathsep)
 
-        result = testforge_cli("gen-tests", "src/auth.py", cwd=project)
+        result = greentests_cli("gen-tests", "src/auth.py", cwd=project)
 
         assert (result.returncode == 0) is succeeds, result.stdout + result.stderr
         assert message in result.stderr
