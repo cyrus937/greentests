@@ -5,9 +5,7 @@ use std::time::Instant;
 
 use clap::Args;
 use colored::Colorize;
-use greentests_core::Config;
-use greentests_indexer::Indexer;
-use greentests_search::SearchEngine;
+use greentests_engine::Project;
 use indicatif::{ProgressBar, ProgressStyle};
 
 #[derive(Args)]
@@ -28,12 +26,10 @@ pub struct IndexArgs {
 pub fn run(args: IndexArgs) -> anyhow::Result<()> {
     let start = Instant::now();
 
-    let (config, project_root) = Config::discover(&args.path)?;
-    let mut indexer = Indexer::new(config, &project_root)?;
+    let project = Project::discover(&args.path)?;
 
     if args.clean {
         println!("{} Clearing existing index...", "→".blue().bold());
-        indexer.clear()?;
     }
 
     // Set up progress bar
@@ -47,7 +43,8 @@ pub fn run(args: IndexArgs) -> anyhow::Result<()> {
     pb.enable_steady_tick(std::time::Duration::from_millis(100));
 
     // Run indexing
-    let report = indexer.index_full()?;
+    let outcome = project.index(args.clean)?;
+    let report = &outcome.report;
 
     pb.finish_and_clear();
 
@@ -85,44 +82,12 @@ pub fn run(args: IndexArgs) -> anyhow::Result<()> {
         }
     }
 
-    // Phase 2: Build the full-text search index from the SQLite store
-    if report.symbols_extracted > 0 || args.clean {
-        let search_dir = project_root
-            .join(greentests_core::config::CONFIG_DIR)
-            .join("search");
-
-        let pb2 = ProgressBar::new_spinner();
-        pb2.set_style(
-            ProgressStyle::default_spinner()
-                .template("{spinner:.cyan} {msg}")
-                .unwrap(),
-        );
-        pb2.set_message("Building search index...");
-        pb2.enable_steady_tick(std::time::Duration::from_millis(100));
-
-        let (config2, _) = Config::discover(&args.path)?;
-        let mut search_engine = SearchEngine::open(&search_dir, &config2)?;
-
-        if args.clean {
-            search_engine.clear()?;
-        }
-
-        // Feed all symbols into the text index
-        let all_symbols = indexer.all_symbols()?;
-        let no_embeddings: Vec<Option<Vec<f32>>> = vec![None; all_symbols.len()];
-        search_engine.index_symbols(&all_symbols, &no_embeddings)?;
-        search_engine.commit()?;
-
-        pb2.finish_and_clear();
-
-        let text_docs = search_engine.text_doc_count().unwrap_or(0);
-        let vec_count = search_engine.vector_count();
-
+    if let Some(size) = outcome.search_index {
         println!(
             "  Search index:   {} text docs, {} vectors",
-            text_docs.to_string().cyan(),
-            if vec_count > 0 {
-                vec_count.to_string().green()
+            size.documents.to_string().cyan(),
+            if size.vectors > 0 {
+                size.vectors.to_string().green()
             } else {
                 "0 (run greentests embed to compute)".yellow()
             }
@@ -136,8 +101,9 @@ pub fn run(args: IndexArgs) -> anyhow::Result<()> {
             "👁".bold()
         );
 
+        let project_root = project.root().to_path_buf();
         let watcher = greentests_indexer::watcher::FileWatcher::new(
-            Config::discover(&args.path)?.0,
+            project.config().clone(),
             project_root.clone(),
         );
 

@@ -2,8 +2,7 @@
 
 use clap::Args;
 use colored::Colorize;
-use greentests_core::Config;
-use greentests_indexer::Indexer;
+use greentests_engine::Project;
 
 #[derive(Args)]
 pub struct StatusArgs {
@@ -13,11 +12,8 @@ pub struct StatusArgs {
 }
 
 pub fn run(args: StatusArgs) -> anyhow::Result<()> {
-    let cwd = std::env::current_dir()?;
-    let (config, project_root) = Config::discover(&cwd)?;
-    let indexer = Indexer::new(config, &project_root)?;
-
-    let status = indexer.status()?;
+    let project = Project::discover(&std::env::current_dir()?)?;
+    let status = project.status()?;
 
     if args.json {
         println!("{}", serde_json::to_string_pretty(&status)?);
@@ -28,7 +24,7 @@ pub fn run(args: StatusArgs) -> anyhow::Result<()> {
     println!(
         "  {} GreenTests Index — {}",
         "◆".cyan().bold(),
-        project_root.display()
+        project.root().display()
     );
     println!();
     println!(

@@ -34,8 +34,8 @@ jobs:
         run: cargo fmt --all -- --check
 
       # Without --workspace, cargo only builds the workspace default-members
-      # (core, indexer, search, cli). The frozen REST server and the PyO3
-      # bridge are excluded.
+      # (core, indexer, search, engine, cli). The frozen REST server and the
+      # Python bindings are excluded.
       - name: Clippy lints
         run: cargo clippy --all-targets -- -D warnings
 
@@ -51,6 +51,10 @@ jobs:
       - name: Tests (frozen server)
         if: matrix.os == 'ubuntu-latest'
         run: cargo test -p greentests-server
+
+      - name: Clippy (Python bindings)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo clippy -p greentests-python --all-targets -- -D warnings
 
       # Release profile (LTO, codegen-units = 1) catches failures that debug
       # builds miss; same command as the Docker image.
@@ -99,3 +103,18 @@ jobs:
         run: pytest tests/ -v
         env:
           PYTHONPATH: python
+
+      # Debug build, to reuse the cache. The release wheels of every platform
+      # are built and tested in wheels.yml; the comparison with the command
+      # line only runs here, where the `greentests` binary is on PATH.
+      - name: Build and install greentests-core
+        run: |
+          pip install "maturin>=1.9.4,<2.0"
+          maturin build --out dist --manifest-path crates/greentests-python/Cargo.toml
+          pip install --no-index --find-links dist greentests-core
+
+      - name: Check greentests-core
+        run: |
+          ruff check crates/greentests-python
+          python -m mypy.stubtest greentests_core
+          pytest crates/greentests-python/tests -v

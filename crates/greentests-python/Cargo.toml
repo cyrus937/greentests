@@ -4,19 +4,24 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Python bindings for GreenTests via PyO3"
+repository.workspace = true
+# PyO3 needs a newer compiler than the rest of the workspace
+rust-version = "1.85"
+description = "Python bindings for the GreenTests engine (PyPI package: greentests-core)"
+publish = false
 
 [lib]
-name = "greentests_rust"
+# Compiled as `greentests_core._native`. It cannot be named `greentests_core`:
+# the Rust crate `greentests-core` already produces a library with that name.
+name = "_native"
 crate-type = ["cdylib"]
+doc = false
 
 [dependencies]
 greentests-core = { path = "../greentests-core" }
+greentests-engine = { path = "../greentests-engine" }
 greentests-indexer = { path = "../greentests-indexer" }
+greentests-search = { path = "../greentests-search" }
 
-pyo3 = { version = "0.23", features = ["extension-module"] }
-serde = { workspace = true }
-serde_json = { workspace = true }
-
-[build-dependencies]
-pyo3-build-config = "0.23"
+chrono.workspace = true
+pyo3.workspace = true

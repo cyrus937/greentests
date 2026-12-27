@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`greentests-core`** Python package (not published yet): the Rust engine as
+  a typed module with `init`, `index`, `search`, `symbols` and `status`. One
+  abi3 wheel per platform covers Python 3.10 and newer, without a Rust toolchain.
+- `greentests-engine` crate: project-level operations shared by the command
+  line and the Python package, so both return the same results.
+
 ### Changed
 - **Breaking:** the project is renamed from TestForge to **GreenTests**, because
   `testforge` is taken on PyPI. The command is now `greentests` (and
@@ -43,6 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
 
 ### Fixed
+- Re-indexing a changed file no longer leaves its old symbols in the search
+  index.
+- Several searches can run at the same time: searching no longer takes the
+  write lock of the index.
+- Search filters (`--language`, `--kind`, `--path`) look beyond the best-ranked
+  results instead of missing matches ranked lower.
+- On Windows, indexed paths use `/`, so path filters behave as on other
+  platforms, and project paths no longer start with `\\?\`.
 - The docs no longer list `TESTFORGE_LOG`, which was never read; use `RUST_LOG`.
 - Clone and install URLs point to the project's actual GitHub repository.
 - Search queries containing query-syntax characters (`login(`, `a:b`, `"`)

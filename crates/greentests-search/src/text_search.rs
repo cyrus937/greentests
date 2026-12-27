@@ -30,6 +30,8 @@ const FIELD_SYMBOL_JSON: &str = "symbol_json";
 pub struct TextIndex {
     index: Index,
     reader: IndexReader,
+    /// Created on first write: it holds an exclusive lock on the directory,
+    /// which searches must not take.
     writer: Option<IndexWriter>,
     #[allow(dead_code)]
     schema: Schema,
@@ -74,16 +76,12 @@ impl TextIndex {
             .try_into()
             .map_err(|e| GreenTestsError::internal(format!("Failed to create reader: {e}")))?;
 
-        let writer = index
-            .writer(50_000_000) // 50 MB buffer
-            .map_err(|e| GreenTestsError::internal(format!("Failed to create writer: {e}")))?;
-
         info!("Text index opened at {}", dir.display());
 
         Ok(Self {
             index,
             reader,
-            writer: Some(writer),
+            writer: None,
             schema,
             fields,
         })
@@ -138,20 +136,44 @@ impl TextIndex {
         }
     }
 
+    /// The index writer, created on first use.
+    fn writer(&mut self) -> Result<&mut IndexWriter> {
+        if self.writer.is_none() {
+            let writer = self
+                .index
+                .writer(50_000_000) // 50 MB buffer
+                .map_err(|e| GreenTestsError::internal(format!("Failed to create writer: {e}")))?;
+            self.writer = Some(writer);
+        }
+        Ok(self.writer.as_mut().expect("writer was just created"))
+    }
+
+    /// Replace the whole content of the index with `symbols`.
+    ///
+    /// Everything is committed at once: searches see either the old content
+    /// or the new one.
+    pub fn rebuild(&mut self, symbols: &[Symbol]) -> Result<()> {
+        self.writer()?
+            .delete_all_documents()
+            .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
+        for symbol in symbols {
+            self.add_symbol(symbol)?;
+        }
+        self.commit()
+    }
+
     /// Add a symbol to the text index.
     ///
     /// The document is buffered in memory until [`commit()`] is called.
     pub fn add_symbol(&mut self, symbol: &Symbol) -> Result<()> {
-        let writer = self
-            .writer
-            .as_mut()
-            .ok_or_else(|| GreenTestsError::internal("Text index writer not available"))?;
+        let id_field = self.fields.id;
+        let writer = self.writer()?;
 
         let symbol_json = serde_json::to_string(symbol)
             .map_err(|e| GreenTestsError::internal(format!("Failed to serialize symbol: {e}")))?;
 
         // Delete existing document with same ID (for updates)
-        let id_term = tantivy::Term::from_field_text(self.fields.id, &symbol.id.to_string());
+        let id_term = tantivy::Term::from_field_text(id_field, &symbol.id.to_string());
         writer.delete_term(id_term);
 
         let mut doc = TantivyDocument::default();
@@ -171,7 +193,7 @@ impl TextIndex {
         doc.add_text(self.fields.source, &symbol.source);
         doc.add_text(self.fields.symbol_json, &symbol_json);
 
-        writer
+        self.writer()?
             .add_document(doc)
             .map_err(|e| GreenTestsError::internal(format!("Failed to add document: {e}")))?;
 
@@ -279,18 +301,7 @@ impl TextIndex {
 
     /// Clear the entire text index.
     pub fn clear(&mut self) -> Result<()> {
-        if let Some(ref mut writer) = self.writer {
-            writer
-                .delete_all_documents()
-                .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
-            writer
-                .commit()
-                .map_err(|e| GreenTestsError::internal(format!("Commit failed: {e}")))?;
-            self.reader
-                .reload()
-                .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))?;
-        }
-        Ok(())
+        self.rebuild(&[])
     }
 }
 

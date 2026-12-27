@@ -193,6 +193,11 @@ impl SearchEngine {
         Ok(())
     }
 
+    /// Replace the full-text index with `symbols`. Vectors are left untouched.
+    pub fn rebuild_text(&mut self, symbols: &[Symbol]) -> Result<()> {
+        self.text_index.rebuild(symbols)
+    }
+
     /// Perform a hybrid search combining semantic and full-text results.
     ///
     /// If a query embedding is provided, both vector and text search run.

@@ -60,7 +60,7 @@ GreenTests is a **Rust + Python** hybrid:
 |-------|----------|----------------|
 | Core engine | Rust | AST parsing, indexing, search, CLI, API server |
 | AI layer | Python | Embeddings, LLM prompts, test generation |
-| Bridge | PyO3 | Rust ↔ Python interop (not wired yet: Python reads the SQLite index until `greentests-core` is ready) |
+| Bridge | PyO3 | Rust ↔ Python interop (`greentests-core`; the AI layer still reads the SQLite index until step 1B of the roadmap) |
 
 See [docs/architecture.md](docs/architecture.md) for the full design.
 
@@ -199,7 +199,8 @@ greentests/
 ├── crates/
 │   ├── greentests-core/        # Shared types, config, errors
 │   ├── greentests-indexer/     # AST parsing, symbol extraction, graph
-│   ├── greentests-python/      # PyO3 bridge (compiles to greentests_rust)
+│   ├── greentests-engine/      # Project-level API shared by the CLI and Python
+│   ├── greentests-python/      # PyO3 bridge (PyPI package `greentests-core`)
 │   ├── greentests-cli/         # CLI interface
 │   └── greentests-server/      # REST API (frozen, build with --features server)
 │
@@ -220,7 +221,8 @@ greentests/
 |-------|------|
 | `greentests-core` | Shared types (`CodeSymbol`, `Language`, `Config`), error handling, configuration |
 | `greentests-indexer` | File discovery, tree-sitter parsing, symbol extraction, dependency graph |
-| `greentests-python` | PyO3 native extension — exposes `index_project()` and `parse_source()` to Python |
+| `greentests-engine` | Project-level operations (`init`, `index`, `search`, `symbols`, `status`) shared by the CLI and Python |
+| `greentests-python` | PyO3 bindings of the engine, packaged as [`greentests-core`](crates/greentests-python/README.md) |
 
 ### Key Dependencies
 
@@ -327,7 +329,7 @@ The server is not part of the default build. Build it with `cargo build -p green
 
 ### Python (read-only)
 
-There is no Python SDK yet. The bridge reads the index of a project already indexed with `greentests index`:
+The engine has its own Python package, [`greentests-core`](crates/greentests-python/README.md), not published yet. Until the AI layer uses it, a bridge reads the index of a project already indexed with `greentests index`:
 
 ```python
 from pathlib import Path
@@ -342,7 +344,7 @@ for symbol in bridge.search_symbols("user"):
     print(f"{symbol.qualified_name} ({symbol.file_path}:{symbol.start_line})")
 ```
 
-It will be replaced by the `greentests-core` package (see [Roadmap](#roadmap)).
+It will be replaced by `greentests-core` (see [Roadmap](#roadmap)).
 
 ### Rust
 

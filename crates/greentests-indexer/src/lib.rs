@@ -39,15 +39,20 @@ pub struct Indexer {
     parser: Parser,
 }
 
+/// Use `/` on every platform, so that path filters written with it also match
+/// on Windows.
+fn with_forward_slashes(path: &Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        path.to_string_lossy().replace('\\', "/").into()
+    } else {
+        path.to_path_buf()
+    }
+}
+
 impl Indexer {
     /// Create a new indexer for the given project root.
     pub fn new(config: Config, project_root: &Path) -> Result<Self> {
-        let db_path = project_root
-            .join(greentests_core::config::CONFIG_DIR)
-            .join("index")
-            .join("greentests.db");
-
-        let store = IndexStore::open(&db_path)?;
+        let store = IndexStore::open(&Self::db_path(project_root))?;
         let parser = Parser::new()?;
 
         Ok(Self {
@@ -56,6 +61,14 @@ impl Indexer {
             store,
             parser,
         })
+    }
+
+    /// Path of the index database of a project.
+    pub fn db_path(project_root: &Path) -> std::path::PathBuf {
+        project_root
+            .join(greentests_core::config::CONFIG_DIR)
+            .join("index")
+            .join("greentests.db")
     }
 
     /// Perform a full index of the project.
@@ -117,10 +130,11 @@ impl Indexer {
             path.to_path_buf()
         };
 
-        let rel_path = abs_path
-            .strip_prefix(&self.project_root)
-            .unwrap_or(&abs_path)
-            .to_path_buf();
+        let rel_path = with_forward_slashes(
+            abs_path
+                .strip_prefix(&self.project_root)
+                .unwrap_or(&abs_path),
+        );
 
         // Detect language
         let extension = abs_path.extension().and_then(|e| e.to_str()).unwrap_or("");
