@@ -12,7 +12,7 @@ build: ## Build the Rust CLI (debug)
 
 release: ## Build optimized release binary
 	cargo build --release
-	@echo "\n  Binary: target/release/testforge"
+	@echo "\n  Binary: target/release/greentests"
 
 # ── Test ──────────────────────────────────────────────────────
 
@@ -21,7 +21,7 @@ test: test-rust test-python ## Run all tests
 test-rust: ## Run Rust tests (default members: core, indexer, search, cli)
 	cargo test
 
-test-python: build ## Run Python tests (CLI end-to-end tests use target/debug/testforge)
+test-python: build ## Run Python tests (CLI end-to-end tests use target/debug/greentests)
 	PATH=$(CURDIR)/target/debug:$$PATH PYTHONPATH=python:$$PYTHONPATH python -m pytest tests/ -v
 
 test-python-slow: build ## Run Python tests including slow ML tests
@@ -37,7 +37,7 @@ lint-rust: ## Lint Rust code
 
 lint-python: ## Lint Python code
 	ruff check python/
-	mypy python/testforge_ai/ --ignore-missing-imports
+	mypy python/greentests/ --ignore-missing-imports
 
 # ── Format ────────────────────────────────────────────────────
 
@@ -48,7 +48,7 @@ fmt: ## Format all code
 # ── Install ───────────────────────────────────────────────────
 
 install: release ## Install the CLI binary
-	cargo install --path crates/testforge-cli
+	cargo install --path crates/greentests-cli
 
 install-python: ## Install the Python AI layer
 	pip install maturin
@@ -64,10 +64,10 @@ dev: ## Set up full development environment
 # ── Docker ────────────────────────────────────────────────────
 
 docker: ## Build Docker image
-	docker build -t testforge:latest -f docker/Dockerfile .
+	docker build -t greentests:latest -f docker/Dockerfile .
 
-docker-run: docker ## Run TestForge in Docker
-	docker run --rm -v $$(pwd):/project testforge:latest index .
+docker-run: docker ## Run GreenTests in Docker
+	docker run --rm -v $$(pwd):/project greentests:latest index .
 
 # ── VS Code Extension ────────────────────────────────────────
 
@@ -83,14 +83,14 @@ ci: lint test ## Run full CI pipeline locally
 	@echo "\n  ✓ All CI checks passed"
 
 ci-report: build ## Generate CI coverage report
-	./target/debug/testforge ci --format json --output testforge-report.json
-	@echo "\n  Report: testforge-report.json"
+	./target/debug/greentests ci --format json --output greentests-report.json
+	@echo "\n  Report: greentests-report.json"
 
 # ── Clean ─────────────────────────────────────────────────────
 
 clean: ## Remove build artifacts
 	cargo clean
 	rm -rf .pytest_cache __pycache__ tests/__pycache__
-	rm -rf python/testforge_ai/__pycache__ python/testforge_ai/**/__pycache__
+	rm -rf python/greentests/__pycache__ python/greentests/**/__pycache__
 	rm -rf vscode-extension/out vscode-extension/node_modules
 	@echo "  Cleaned."

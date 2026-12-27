@@ -19,11 +19,11 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 FLASK_APP = FIXTURES_DIR / "python-flask-app"
 
 
-def testforge_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    """Run the testforge CLI and return the result."""
-    cli = shutil.which("testforge")
+def greentests_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    """Run the greentests CLI and return the result."""
+    cli = shutil.which("greentests")
     if cli is None:
-        pytest.skip("testforge CLI not found in PATH")
+        pytest.skip("greentests CLI not found in PATH")
     return subprocess.run(
         [cli, *args],
         capture_output=True,
@@ -38,28 +38,28 @@ class TestIndexingPipeline:
 
     @pytest.fixture(autouse=True)
     def setup_project(self, tmp_path: Path):
-        """Copy fixture to a temp directory and initialize testforge."""
+        """Copy fixture to a temp directory and initialize greentests."""
         self.project = tmp_path / "project"
         shutil.copytree(FLASK_APP, self.project)
 
-        result = testforge_cli("init", cwd=self.project)
+        result = greentests_cli("init", cwd=self.project)
         assert result.returncode == 0, f"init failed: {result.stderr}"
         yield
         # Cleanup happens automatically via tmp_path
 
     def test_index_creates_database(self):
         """Indexing should create the SQLite database."""
-        result = testforge_cli("index", ".", cwd=self.project)
+        result = greentests_cli("index", ".", cwd=self.project)
         assert result.returncode == 0, f"index failed: {result.stderr}"
 
-        db_path = self.project / ".testforge" / "index" / "testforge.db"
+        db_path = self.project / ".greentests" / "index" / "greentests.db"
         assert db_path.exists(), "Database file should be created"
 
     def test_index_finds_python_symbols(self):
         """Indexing the Flask fixture should find all classes and functions."""
-        testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
 
-        result = testforge_cli("search", "User", "--format", "json", cwd=self.project)
+        result = greentests_cli("search", "User", "--format", "json", cwd=self.project)
         assert result.returncode == 0
 
         import json
@@ -71,9 +71,9 @@ class TestIndexingPipeline:
 
     def test_index_extracts_methods(self):
         """Methods inside classes should be extracted with correct parent."""
-        testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
 
-        result = testforge_cli("search", "create_user", "--format", "json", cwd=self.project)
+        result = greentests_cli("search", "create_user", "--format", "json", cwd=self.project)
         assert result.returncode == 0
 
         import json
@@ -86,9 +86,9 @@ class TestIndexingPipeline:
 
     def test_index_captures_docstrings(self):
         """Docstrings should be extracted from functions."""
-        testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
 
-        result = testforge_cli("search", "get_user", "--format", "json", cwd=self.project)
+        result = greentests_cli("search", "get_user", "--format", "json", cwd=self.project)
         assert result.returncode == 0
 
         import json
@@ -101,17 +101,17 @@ class TestIndexingPipeline:
 
     def test_incremental_reindex_skips_unchanged(self):
         """Running index twice should skip unchanged files."""
-        testforge_cli("index", ".", cwd=self.project)
-        result = testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
+        result = greentests_cli("index", ".", cwd=self.project)
         assert result.returncode == 0
         # The output should mention skipped files
         assert "skipped" in result.stdout.lower() or "unchanged" in result.stdout.lower()
 
     def test_status_shows_counts(self):
         """Status should report correct file and symbol counts."""
-        testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
 
-        result = testforge_cli("status", cwd=self.project)
+        result = greentests_cli("status", cwd=self.project)
         assert result.returncode == 0
         assert "Files indexed" in result.stdout
         assert "Symbols" in result.stdout
@@ -124,21 +124,21 @@ class TestSearchFeatures:
     def setup_indexed_project(self, tmp_path: Path):
         self.project = tmp_path / "project"
         shutil.copytree(FLASK_APP, self.project)
-        testforge_cli("init", cwd=self.project)
-        testforge_cli("index", ".", cwd=self.project)
+        greentests_cli("init", cwd=self.project)
+        greentests_cli("index", ".", cwd=self.project)
 
     def test_search_by_function_name(self):
-        result = testforge_cli("search", "authenticate", cwd=self.project)
+        result = greentests_cli("search", "authenticate", cwd=self.project)
         assert result.returncode == 0
         assert "authenticate" in result.stdout.lower()
 
     def test_search_no_results(self):
-        result = testforge_cli("search", "xyznonexistent", cwd=self.project)
+        result = greentests_cli("search", "xyznonexistent", cwd=self.project)
         assert result.returncode == 0
         assert "no results" in result.stdout.lower() or "0" in result.stdout
 
     def test_search_json_format(self):
-        result = testforge_cli("search", "user", "--format", "json", cwd=self.project)
+        result = greentests_cli("search", "user", "--format", "json", cwd=self.project)
         assert result.returncode == 0
 
         import json
@@ -146,7 +146,7 @@ class TestSearchFeatures:
         assert isinstance(data, list)
 
     def test_search_with_limit(self):
-        result = testforge_cli(
+        result = greentests_cli(
             "search", "user", "--limit", "2", "--format", "json", cwd=self.project
         )
         assert result.returncode == 0

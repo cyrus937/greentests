@@ -55,26 +55,26 @@ jobs:
         run: sudo apt-get install -y musl-tools
 
       - name: Build
-        run: cargo build --release --target ${{ matrix.target }} --bin testforge
+        run: cargo build --release --target ${{ matrix.target }} --bin greentests
 
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
         run: |
           cd target/${{ matrix.target }}/release
-          tar czf ../../../testforge-${{ github.ref_name }}-${{ matrix.target }}.tar.gz testforge
+          tar czf ../../../greentests-${{ github.ref_name }}-${{ matrix.target }}.tar.gz greentests
           cd ../../..
 
       - name: Package (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          Compress-Archive -Path target/${{ matrix.target }}/release/testforge.exe -DestinationPath testforge-${{ env.GITHUB_REF_NAME }}-${{ matrix.target }}.zip
+          Compress-Archive -Path target/${{ matrix.target }}/release/greentests.exe -DestinationPath greentests-${{ env.GITHUB_REF_NAME }}-${{ matrix.target }}.zip
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: testforge-${{ matrix.target }}
-          path: testforge-*.${{ matrix.archive }}
+          name: greentests-${{ matrix.target }}
+          path: greentests-*.${{ matrix.archive }}
 
   python:
     name: Python wheel

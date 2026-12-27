@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from testforge_ai.bridge import SymbolInfo
-from testforge_ai.generator.prompts.unit_test import build_unit_test_prompt
-from testforge_ai.generator.prompts.edge_cases import (
+from greentests.bridge import SymbolInfo
+from greentests.generator.prompts.unit_test import build_unit_test_prompt
+from greentests.generator.prompts.edge_cases import (
     build_edge_case_prompt,
     _detect_potential_edge_cases,
 )
-from testforge_ai.analysis.complexity import analyze_complexity, prioritize_symbols
-from testforge_ai.analysis.context import ContextBuilder, ProjectConventions
+from greentests.analysis.complexity import analyze_complexity, prioritize_symbols
+from greentests.analysis.context import ContextBuilder, ProjectConventions
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────

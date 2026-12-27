@@ -1,13 +1,13 @@
 # Architecture
 
-This document describes the internal architecture of TestForge, the data flows
+This document describes the internal architecture of GreenTests, the data flows
 between components, and the design decisions behind the Rust + Python hybrid approach.
 
 ## Design Philosophy
 
-TestForge is built around three core principles:
+GreenTests is built around three core principles:
 
-1. **Context is king.** Most AI test generators process functions in isolation. TestForge
+1. **Context is king.** Most AI test generators process functions in isolation. GreenTests
    indexes the entire codebase — dependency graphs, call chains, existing tests, and
    conventions — so the LLM has the full picture when generating tests.
 
@@ -61,19 +61,19 @@ TestForge is built around three core principles:
 
 The Rust side is organized as a Cargo workspace with three crates:
 
-### `testforge-core`
+### `greentests-core`
 
 Foundational types shared by all other crates. Contains no business logic,
 only data definitions.
 
-- `config.rs` — Loads, validates, and saves `.testforge/config.toml`. Supports
+- `config.rs` — Loads, validates, and saves `.greentests/config.toml`. Supports
   directory discovery (walks up to find the project root).
 - `models.rs` — Domain types: `Symbol`, `Language`, `SymbolKind`, `SearchResult`,
   `CodeContext`. These are the common vocabulary of the system.
-- `error.rs` — Unified `TestForgeError` enum with rich context and user-facing
+- `error.rs` — Unified `GreenTestsError` enum with rich context and user-facing
   suggestions. All crates funnel their errors through this type.
 
-### `testforge-indexer`
+### `greentests-indexer`
 
 The heart of the system: reads source files, parses them into ASTs,
 extracts symbols, and persists everything.
@@ -94,11 +94,11 @@ extracts symbols, and persists everything.
 - `watcher.rs` — Cross-platform file watcher using `notify`. Debounces rapid
   changes (e.g., from `git checkout`) and deduplicates events by path.
 
-### `testforge-cli`
+### `greentests-cli`
 
 The command-line interface. Each subcommand is a separate module:
 
-- `init` — Creates `.testforge/` with a default `config.toml`
+- `init` — Creates `.greentests/` with a default `config.toml`
 - `index` — Runs the full indexing pipeline with progress display
 - `search` — Keyword search against the SQLite index (Phase 1);
   semantic search via embeddings (Phase 2+)
@@ -141,7 +141,7 @@ The generation pipeline:
 
 - **Native mode** — PyO3 compiled extension. The Rust index engine runs in-process
   with zero serialization overhead. Used in production.
-- **Subprocess mode** — Falls back to invoking the `testforge` CLI binary and
+- **Subprocess mode** — Falls back to invoking the `greentests` CLI binary and
   parsing JSON output. Used during development or on platforms where PyO3
   compilation is difficult.
 
@@ -236,13 +236,13 @@ Generated test file written to output_dir
 
 ## Storage
 
-All persistent data lives under `.testforge/` in the project root:
+All persistent data lives under `.greentests/` in the project root:
 
 ```
-.testforge/
+.greentests/
 ├── config.toml          # User configuration
 ├── index/
-│   └── testforge.db     # SQLite database (files + symbols)
+│   └── greentests.db     # SQLite database (files + symbols)
 └── cache/
     └── embeddings/      # Cached embedding vectors (.npy files)
 ```

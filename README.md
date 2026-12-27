@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo-placeholder.svg" alt="TestForge" width="120" />
+  <img src="docs/assets/logo-placeholder.svg" alt="GreenTests" width="120" />
 </p>
 
-<h1 align="center">TestForge</h1>
+<h1 align="center">GreenTests</h1>
 
 <p align="center">
   <strong>AI-powered semantic code search &amp; intelligent test generation.</strong><br/>
@@ -32,13 +32,13 @@
 > | `ci` coverage report | Experimental: name-based heuristic, not real coverage |
 > | REST server, VS Code extension | **Frozen** until the CLI is solid |
 >
-> The project will also be **renamed** before its first PyPI release (the `testforge` name is already taken on PyPI).
+> The project will also be **renamed** before its first PyPI release (the `greentests` name is already taken on PyPI).
 
-## Why TestForge?
+## Why GreenTests?
 
 Most AI test generators work **function-by-function** in isolation — they see a signature, guess what the function does, and spit out generic assertions. The result? Shallow tests full of wrong mocks, missing edge cases, and zero awareness of how the code fits into the bigger picture.
 
-**TestForge is different.** It indexes your entire codebase semantically — building a dependency graph, understanding call chains, and mapping the domain context — _before_ generating a single test. The result is tests that mock the right things, cover real edge cases, and read like a senior developer wrote them.
+**GreenTests is different.** It indexes your entire codebase semantically — building a dependency graph, understanding call chains, and mapping the domain context — _before_ generating a single test. The result is tests that mock the right things, cover real edge cases, and read like a senior developer wrote them.
 
 ### Key Capabilities
 
@@ -52,7 +52,7 @@ Most AI test generators work **function-by-function** in isolation — they see 
 
 ## Architecture
 
-TestForge is a **Rust + Python** hybrid:
+GreenTests is a **Rust + Python** hybrid:
 
 | Layer | Language | Responsibility |
 |-------|----------|----------------|
@@ -88,7 +88,7 @@ See [docs/architecture.md](docs/architecture.md) for the full design.
 
 ```bash
 # Clone the repository
-git clone https://github.com/testforge/testforge.git
+git clone https://github.com/cyrus937/testforge.git
 cd testforge
 
 # Build the Rust engine
@@ -105,25 +105,25 @@ pip install -e ".[dev]"
 ### First Run
 
 ```bash
-# Initialize TestForge in your project
+# Initialize GreenTests in your project
 cd /path/to/your/project
-testforge init
+greentests init
 
 # Index the codebase
-testforge index .
+greentests index .
 
 # Search semantically
-testforge search "authentication logic"
+greentests search "authentication logic"
 
 # Generate tests for a file
-testforge gen-tests src/auth/login.py
+greentests gen-tests src/auth/login.py
 ```
 
 ---
 
 ## How It Works
 
-TestForge operates in three stages:
+GreenTests operates in three stages:
 
 ### 1. Index
 
@@ -148,7 +148,7 @@ Queries are embedded using the same model and matched against the indexed vector
 
 ### 3. Generate
 
-When you request tests, TestForge gathers deep context for the target symbol: its signature, body, docstring, dependencies, callers, and even similar functions found via semantic search. This enriched context is sent to an LLM (Claude, GPT, or a local model) with carefully crafted prompts. The generated tests are then validated, formatted, and optionally executed.
+When you request tests, GreenTests gathers deep context for the target symbol: its signature, body, docstring, dependencies, callers, and even similar functions found via semantic search. This enriched context is sent to an LLM (Claude, GPT, or a local model) with carefully crafted prompts. The generated tests are then validated, formatted, and optionally executed.
 
 ```
 Target Function
@@ -162,7 +162,7 @@ Target Function
 
 ## Architecture
 
-TestForge is a **Rust + Python hybrid** — each language does what it does best.
+GreenTests is a **Rust + Python hybrid** — each language does what it does best.
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -189,19 +189,19 @@ TestForge is a **Rust + Python hybrid** — each language does what it does best
 ### Project Layout
 
 ```
-testforge/
+greentests/
 ├── Cargo.toml                  # Rust workspace root
 ├── pyproject.toml              # Python package (maturin)
 │
 ├── crates/
-│   ├── testforge-core/         # Shared types, config, errors
-│   ├── testforge-indexer/      # AST parsing, symbol extraction, graph
-│   ├── testforge-python/       # PyO3 bridge (compiles to testforge_rust)
-│   ├── testforge-cli/          # CLI interface
-│   └── testforge-server/       # REST API (frozen, build with --features server)
+│   ├── greentests-core/         # Shared types, config, errors
+│   ├── greentests-indexer/      # AST parsing, symbol extraction, graph
+│   ├── greentests-python/       # PyO3 bridge (compiles to greentests_rust)
+│   ├── greentests-cli/          # CLI interface
+│   └── greentests-server/       # REST API (frozen, build with --features server)
 │
 ├── python/
-│   └── testforge_ai/
+│   └── greentests/
 │       ├── embeddings/         # Embedding providers (local, OpenAI)
 │       ├── generator/          # LLM-based test generation
 │       └── analysis/           # Context enrichment, complexity analysis
@@ -215,9 +215,9 @@ testforge/
 
 | Crate | Role |
 |-------|------|
-| `testforge-core` | Shared types (`CodeSymbol`, `Language`, `Config`), error handling, configuration |
-| `testforge-indexer` | File discovery, tree-sitter parsing, symbol extraction, dependency graph |
-| `testforge-python` | PyO3 native extension — exposes `index_project()` and `parse_source()` to Python |
+| `greentests-core` | Shared types (`CodeSymbol`, `Language`, `Config`), error handling, configuration |
+| `greentests-indexer` | File discovery, tree-sitter parsing, symbol extraction, dependency graph |
+| `greentests-python` | PyO3 native extension — exposes `index_project()` and `parse_source()` to Python |
 
 ### Key Dependencies
 
@@ -248,18 +248,18 @@ testforge/
 ## CLI Reference
 
 ```bash
-testforge <command> [options]
+greentests <command> [options]
 ```
 
 ### Commands
 
 #### `init`
 
-Initialize TestForge in the current project. Creates a `.testforge/` directory with a default `config.toml`.
+Initialize GreenTests in the current project. Creates a `.greentests/` directory with a default `config.toml`.
 
 ```bash
-testforge init
-testforge init --languages python,rust,typescript
+greentests init
+greentests init --languages python,rust,typescript
 ```
 
 #### `index`
@@ -267,9 +267,9 @@ testforge init --languages python,rust,typescript
 Parse and index the codebase. Extracts symbols, builds the dependency graph, and generates embeddings.
 
 ```bash
-testforge index .                    # Index current directory
-testforge index /path/to/project     # Index a specific path
-testforge index --watch              # Watch mode (re-index on changes)
+greentests index .                    # Index current directory
+greentests index /path/to/project     # Index a specific path
+greentests index --watch              # Watch mode (re-index on changes)
 ```
 
 #### `search`
@@ -277,9 +277,9 @@ testforge index --watch              # Watch mode (re-index on changes)
 Search the indexed codebase using natural language queries.
 
 ```bash
-testforge search "error handling"
-testforge search "database connection pooling" --limit 10
-testforge search "JWT validation" --format json
+greentests search "error handling"
+greentests search "database connection pooling" --limit 10
+greentests search "JWT validation" --format json
 ```
 
 #### `gen-tests`
@@ -287,13 +287,13 @@ testforge search "JWT validation" --format json
 Generate tests for a file, class, or function.
 
 ```bash
-testforge gen-tests src/auth/login.py              # Entire file
-testforge gen-tests src/auth/ --recursive           # Entire directory
-testforge gen-tests src/api.py::UserService         # Specific class
-testforge gen-tests src/utils.py --framework pytest # Specify framework
-testforge gen-tests src/utils.py --no-edge-cases    # Skip edge-case analysis
-testforge gen-tests src/utils.py --effort medium    # Cheaper, faster generation
-testforge gen-tests src/main.rs --dry-run           # Preview only
+greentests gen-tests src/auth/login.py              # Entire file
+greentests gen-tests src/auth/ --recursive           # Entire directory
+greentests gen-tests src/api.py::UserService         # Specific class
+greentests gen-tests src/utils.py --framework pytest # Specify framework
+greentests gen-tests src/utils.py --no-edge-cases    # Skip edge-case analysis
+greentests gen-tests src/utils.py --effort medium    # Cheaper, faster generation
+greentests gen-tests src/main.rs --dry-run           # Preview only
 ```
 
 #### `status`
@@ -301,7 +301,7 @@ testforge gen-tests src/main.rs --dry-run           # Preview only
 Show the current state of the index.
 
 ```bash
-testforge status
+greentests status
 ```
 
 ---
@@ -310,7 +310,7 @@ testforge status
 
 ### REST Endpoints (frozen)
 
-The server is not part of the default build. Build it with `cargo build -p testforge-cli --features server`, then run `testforge serve`.
+The server is not part of the default build. Build it with `cargo build -p greentests-cli --features server`, then run `greentests serve`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -325,10 +325,10 @@ The server is not part of the default build. Build it with `cargo build -p testf
 ### Python SDK
 
 ```python
-from testforge_ai import TestForge
+from greentests import GreenTests
 
 # Initialize and index
-forge = TestForge("/path/to/project")
+forge = GreenTests("/path/to/project")
 forge.index()
 
 # Semantic search
@@ -345,10 +345,10 @@ tests.save()  # writes to tests/generated/
 ### Rust API (direct usage)
 
 ```rust
-use testforge_core::TestForgeConfig;
-use testforge_indexer::Indexer;
+use greentests_core::GreenTestsConfig;
+use greentests_indexer::Indexer;
 
-let config = TestForgeConfig::load_or_default(&project_root)?;
+let config = GreenTestsConfig::load_or_default(&project_root)?;
 let indexer = Indexer::new(config);
 let index = indexer.index(&project_root)?;
 
@@ -366,7 +366,7 @@ let callers = index.graph.callers(&symbol.id);
 
 ## Configuration
 
-TestForge reads from `.testforge/config.toml` in your project root. Every field is optional and falls back to sensible defaults.
+GreenTests reads from `.greentests/config.toml` in your project root. Every field is optional and falls back to sensible defaults.
 
 ```toml
 [project]
@@ -459,10 +459,10 @@ mypy python/                    # Type checking
 cargo test --workspace && pytest tests/
 
 # Specific crate
-cargo test -p testforge-indexer
+cargo test -p greentests-indexer
 
 # With logging
-RUST_LOG=debug cargo test -p testforge-indexer -- --nocapture
+RUST_LOG=debug cargo test -p greentests-indexer -- --nocapture
 ```
 
 ### Project Conventions

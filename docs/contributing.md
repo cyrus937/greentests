@@ -1,6 +1,6 @@
-# Contributing to TestForge
+# Contributing to GreenTests
 
-Thank you for your interest in contributing to TestForge! This guide
+Thank you for your interest in contributing to GreenTests! This guide
 covers everything you need to get started: setting up the development
 environment, understanding the codebase, running tests, and submitting
 changes.
@@ -17,7 +17,7 @@ changes.
 ### Clone and Build
 
 ```bash
-git clone https://github.com/testforge/testforge.git
+git clone https://github.com/cyrus937/testforge.git
 cd testforge
 
 # Build Rust crates
@@ -45,18 +45,18 @@ pytest tests/ -v
 
 # Python lints
 ruff check python/
-mypy python/testforge_ai/ --ignore-missing-imports
+mypy python/greentests/ --ignore-missing-imports
 ```
 
 ## Project Structure
 
 ```
-testforge/
+greentests/
 ├── crates/                       # Rust workspace
-│   ├── testforge-core/           # Shared types, config, errors
-│   ├── testforge-indexer/        # Parsing, symbol extraction, storage
-│   └── testforge-cli/            # Command-line interface
-├── python/testforge_ai/          # Python AI layer
+│   ├── greentests-core/           # Shared types, config, errors
+│   ├── greentests-indexer/        # Parsing, symbol extraction, storage
+│   └── greentests-cli/            # Command-line interface
+├── python/greentests/          # Python AI layer
 │   ├── embeddings/               # Embedding providers
 │   ├── generator/                # Test generation engine
 │   └── analysis/                 # Code analysis utilities
@@ -75,7 +75,7 @@ how the components interact.
 Before opening an issue, please search existing issues to avoid duplicates.
 
 When reporting a bug, include:
-- TestForge version (`testforge --version`)
+- GreenTests version (`greentests --version`)
 - Operating system and version
 - Steps to reproduce the issue
 - Expected vs. actual behavior
@@ -104,7 +104,7 @@ Open an issue with the "feature request" label. Describe:
 
 - **Style**: Follow `rustfmt` defaults. Run `cargo fmt` before committing.
 - **Lints**: Code must pass `cargo clippy -- -D warnings`.
-- **Error handling**: Use `TestForgeError` from `testforge-core`. Don't use
+- **Error handling**: Use `GreenTestsError` from `greentests-core`. Don't use
   `.unwrap()` outside of tests. Prefer `?` propagation with context.
 - **Documentation**: Public items must have doc comments (`///`). Include
   examples for non-trivial APIs.
@@ -113,7 +113,7 @@ Open an issue with the "feature request" label. Describe:
 - **Dependencies**: Prefer workspace dependencies. Discuss new crate
   additions in the PR description.
 
-Example of good Rust code in TestForge:
+Example of good Rust code in GreenTests:
 
 ```rust
 /// Extract symbols from a Python source file.
@@ -123,8 +123,8 @@ Example of good Rust code in TestForge:
 ///
 /// # Errors
 ///
-/// Returns `TestForgeError::ParseError` if tree-sitter fails to parse
-/// the source, or `TestForgeError::UnsupportedLanguage` if the language
+/// Returns `GreenTestsError::ParseError` if tree-sitter fails to parse
+/// the source, or `GreenTestsError::UnsupportedLanguage` if the language
 /// grammar is not available.
 pub fn extract_python_symbols(source: &str, path: &Path) -> Result<Vec<Symbol>> {
     // ...
@@ -140,7 +140,7 @@ pub fn extract_python_symbols(source: &str, path: &Path) -> Result<Vec<Symbol>> 
 - **Testing**: Use `pytest`. Fixtures go in `conftest.py`.
 - **Imports**: Standard library → third-party → local, separated by blank lines.
 
-Example of good Python code in TestForge:
+Example of good Python code in GreenTests:
 
 ```python
 def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
@@ -180,7 +180,7 @@ Examples:
 
 ```
 feat(indexer): add JavaScript arrow function extraction
-fix(cli): handle missing .testforge directory gracefully
+fix(cli): handle missing .greentests directory gracefully
 docs(api): add WebSocket progress endpoint documentation
 test(indexer): add fixtures for decorated Python functions
 perf(search): cache compiled tree-sitter queries
@@ -191,15 +191,15 @@ perf(search): cache compiled tree-sitter queries
 To add support for a new programming language:
 
 1. **Add the tree-sitter grammar** to `Cargo.toml` workspace dependencies
-2. **Register the grammar** in `crates/testforge-indexer/src/languages.rs`:
+2. **Register the grammar** in `crates/greentests-indexer/src/languages.rs`:
    - Add a match arm in `grammar_for()`
    - Add the S-expression query in `symbol_query_for()`
-3. **Add an extractor** in `crates/testforge-indexer/src/symbols.rs`:
+3. **Add an extractor** in `crates/greentests-indexer/src/symbols.rs`:
    - Create `extract_{language}_symbols()` function
    - Handle language-specific idioms (decorators, access modifiers, etc.)
-4. **Update the `Language` enum** in `crates/testforge-core/src/models.rs`
+4. **Update the `Language` enum** in `crates/greentests-core/src/models.rs`
 5. **Add test fixtures** in `tests/fixtures/{language}-app/`
-6. **Add prompt templates** (optional) in `python/testforge_ai/generator/prompts/`
+6. **Add prompt templates** (optional) in `python/greentests/generator/prompts/`
 7. **Update documentation**
 
 ### Testing Your Language Support
@@ -223,19 +223,19 @@ Then add integration tests that verify:
 
 ## Adding a New LLM Provider
 
-1. Create a new provider in `python/testforge_ai/generator/providers/`
+1. Create a new provider in `python/greentests/generator/providers/`
 2. Implement the same interface as `ClaudeProvider`:
    - `__init__(api_key, model, effort)`
    - `generate(prompt, max_tokens, system=None) -> str`
 3. Register the provider in `TestGenerator._init_provider()`
 4. Add the provider name to config validation in
-   `crates/testforge-core/src/config.rs`
+   `crates/greentests-core/src/config.rs`
 5. Document the provider's configuration options
 
 ## Release Process
 
 1. Update version in `Cargo.toml` (workspace), `pyproject.toml`, and
-   `python/testforge_ai/__init__.py`
+   `python/greentests/__init__.py`
 2. Update `CHANGELOG.md`
 3. Create a Git tag: `git tag v0.2.0`
 4. Push tag: `git push origin v0.2.0`
@@ -252,4 +252,4 @@ Then add integration tests that verify:
 
 We appreciate all contributions — from fixing typos in docs to
 implementing new language support. Thank you for helping make
-TestForge better!
+GreenTests better!

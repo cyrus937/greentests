@@ -1,5 +1,5 @@
 /**
- * HTTP client for the TestForge API server.
+ * HTTP client for the GreenTests API server.
  *
  * All methods throw on network errors or non-2xx responses,
  * with human-readable error messages.

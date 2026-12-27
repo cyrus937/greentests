@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from testforge_ai.embeddings.provider import EmbeddingResult
-from testforge_ai.embeddings.cache import EmbeddingCache
+from greentests.embeddings.provider import EmbeddingResult
+from greentests.embeddings.cache import EmbeddingCache
 
 
 class TestEmbeddingResult:
@@ -167,7 +167,7 @@ class TestLocalEmbeddingProvider:
     @pytest.fixture
     def provider(self):
         try:
-            from testforge_ai.embeddings.local import LocalEmbeddingProvider
+            from greentests.embeddings.local import LocalEmbeddingProvider
             return LocalEmbeddingProvider(model_name="all-MiniLM-L6-v2")
         except ImportError:
             pytest.skip("sentence-transformers not installed")

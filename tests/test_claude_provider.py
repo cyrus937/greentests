@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from testforge_ai import cli_gen
-from testforge_ai.generator.providers.claude import (
+from greentests import cli_gen
+from greentests.generator.providers.claude import (
     DEFAULT_MODEL,
     VALID_EFFORTS,
     ClaudeProvider,
@@ -330,7 +330,7 @@ def test_cli_gen_exits_with_config_code_before_reading_the_index(
     err = capsys.readouterr().err
     assert "Anthropic credentials" in err
     assert "ANTHROPIC_API_KEY" in err
-    assert ".testforge" not in err  # failed before the bridge looked for the index
+    assert ".greentests" not in err  # failed before the bridge looked for the index
 
 
 # ── Python / Rust constants stay in sync ────────────────────────────
@@ -341,7 +341,7 @@ def _rust_source(relative: str) -> str:
 
 
 def test_valid_efforts_match_rust_config():
-    source = _rust_source("crates/testforge-core/src/config.rs")
+    source = _rust_source("crates/greentests-core/src/config.rs")
     match = re.search(r"pub const VALID_EFFORTS: \[&str; \d+\] = \[([^\]]*)\];", source)
     assert match, "VALID_EFFORTS not found in config.rs"
     rust_values = tuple(re.findall(r'"([^"]+)"', match.group(1)))
@@ -349,14 +349,14 @@ def test_valid_efforts_match_rust_config():
 
 
 def test_config_error_exit_code_matches_rust():
-    source = _rust_source("crates/testforge-core/src/python_env.rs")
+    source = _rust_source("crates/greentests-core/src/python_env.rs")
     match = re.search(r"pub const PYTHON_CONFIG_ERROR_EXIT_CODE: i32 = (\d+);", source)
     assert match, "PYTHON_CONFIG_ERROR_EXIT_CODE not found in python_env.rs"
     assert int(match.group(1)) == cli_gen.CONFIG_ERROR_EXIT_CODE
 
 
 def test_default_model_matches_rust_config():
-    source = _rust_source("crates/testforge-core/src/config.rs")
+    source = _rust_source("crates/greentests-core/src/config.rs")
     match = re.search(r'pub const DEFAULT_LLM_MODEL: &str = "([^"]+)";', source)
     assert match
     assert match.group(1) == DEFAULT_MODEL
@@ -366,16 +366,16 @@ def test_default_model_matches_rust_config():
 
 
 def _project_with_index(root: Path) -> Path:
-    index_dir = root / ".testforge" / "index"
+    index_dir = root / ".greentests" / "index"
     index_dir.mkdir(parents=True)
-    (index_dir / "testforge.db").touch()
+    (index_dir / "greentests.db").touch()
     return root
 
 
 def test_test_generator_uses_configured_model_and_effort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    from testforge_ai.generator.engine import TestGenerator
+    from greentests.generator.engine import TestGenerator
 
     pytest.importorskip("anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -389,7 +389,7 @@ def test_test_generator_uses_configured_model_and_effort(
 
 @pytest.mark.usefixtures("no_credentials")
 def test_test_generator_fails_fast_without_credentials(tmp_path: Path):
-    from testforge_ai.generator.engine import TestGenerator
+    from greentests.generator.engine import TestGenerator
 
     pytest.importorskip("anthropic")
     with pytest.raises(LlmConfigurationError):
@@ -400,8 +400,8 @@ def test_generate_for_file_does_not_swallow_configuration_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A configuration error must surface, not turn into an empty result list."""
-    from testforge_ai.bridge import SymbolInfo
-    from testforge_ai.generator.engine import TestGenerator
+    from greentests.bridge import SymbolInfo
+    from greentests.generator.engine import TestGenerator
 
     pytest.importorskip("anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")

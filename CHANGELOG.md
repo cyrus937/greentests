@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to TestForge will be documented in this file.
+All notable changes to GreenTests (formerly TestForge) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** the project is renamed from TestForge to **GreenTests**, because
+  `testforge` is taken on PyPI. The command is now `greentests` (and
+  `greentests-ai`), the Python package `greentests` (was `testforge_ai`), the
+  crates `greentests-*` and the project folder `.greentests/` (was
+  `.testforge/`). There is no automatic migration:
+  rename `.testforge/` to `.greentests/` to keep your config, then run
+  `greentests index`. Entries below use the names of their time.
 - Default LLM is now `claude-opus-5-5`. `llm.temperature` is replaced by
   `llm.effort` (`low` | `medium` | `high` | `xhigh` | `max`, default `high`)
   because current Claude models no longer accept sampling parameters; an old
@@ -35,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
 
 ### Fixed
+- The docs no longer list `TESTFORGE_LOG`, which was never read; use `RUST_LOG`.
+- Clone and install URLs point to the project's actual GitHub repository.
 - Search queries containing query-syntax characters (`login(`, `a:b`, `"`)
   no longer fail; they are parsed leniently.
 - Python CI is now blocking (ruff, mypy, pytest) and runs the CLI end-to-end
@@ -123,4 +132,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Linux x86/ARM/musl, macOS x86/ARM, Windows), Python wheel build,
   Docker multi-arch image, automated GitHub Release creation
 
-[0.1.0]: https://github.com/testforge/testforge/releases/tag/v0.1.0
+[0.1.0]: https://github.com/cyrus937/testforge/releases/tag/v0.1.0

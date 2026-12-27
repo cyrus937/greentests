@@ -46,17 +46,17 @@ jobs:
       # (once, on Linux) so it does not rot while it is out of the default build.
       - name: Clippy (frozen server)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo clippy -p testforge-server -p testforge-cli --features testforge-cli/server --all-targets -- -D warnings
+        run: cargo clippy -p greentests-server -p greentests-cli --features greentests-cli/server --all-targets -- -D warnings
 
       - name: Tests (frozen server)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo test -p testforge-server
+        run: cargo test -p greentests-server
 
       # Release profile (LTO, codegen-units = 1) catches failures that debug
       # builds miss; same command as the Docker image.
       - name: Release build
         if: matrix.os == 'ubuntu-latest'
-        run: cargo build --release -p testforge-cli --features server --bin testforge
+        run: cargo build --release -p greentests-cli --features server --bin greentests
 
   python:
     name: Python
@@ -77,10 +77,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # The CLI end-to-end tests in tests/test_indexing.py drive the
-      # `testforge` binary; they are skipped when it is not on PATH.
-      - name: Build the testforge CLI
+      # `greentests` binary; they are skipped when it is not on PATH.
+      - name: Build the greentests CLI
         run: |
-          cargo build -p testforge-cli
+          cargo build -p greentests-cli
           echo "$GITHUB_WORKSPACE/target/debug" >> "$GITHUB_PATH"
 
       # Dependencies are installed directly rather than with `pip install -e .`:
@@ -93,7 +93,7 @@ jobs:
         run: ruff check python/
 
       - name: Type check
-        run: mypy python/testforge_ai/ --ignore-missing-imports
+        run: mypy python/greentests/ --ignore-missing-imports
 
       - name: Run Python tests
         run: pytest tests/ -v

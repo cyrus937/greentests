@@ -2,24 +2,24 @@
 
 > [!WARNING]
 > **The REST server is frozen** while the CLI and CI workflow are the priority.
-> It is not part of the default build (`cargo build -p testforge-cli --features server`)
+> It is not part of the default build (`cargo build -p greentests-cli --features server`)
 > and parts of this reference are out of date: routes with path parameters
 > (`/api/symbols/{name}`, `/api/generate-tests/{job_id}`, `/ws/progress/{job_id}`)
 > currently return 404, and the `temperature` field below is ignored.
 
-TestForge exposes a REST API for programmatic access from CI/CD pipelines,
+GreenTests exposes a REST API for programmatic access from CI/CD pipelines,
 editor extensions, and custom integrations. The API server is implemented
 in Rust using Axum (Phase 4 of the roadmap).
 
 ## Starting the Server
 
 ```bash
-testforge serve
-testforge serve --host 0.0.0.0 --port 8080
+greentests serve
+greentests serve --host 0.0.0.0 --port 8080
 ```
 
 The server binds to `127.0.0.1:7654` by default (configurable in
-`.testforge/config.toml` under `[server]`).
+`.greentests/config.toml` under `[server]`).
 
 ## Base URL
 
@@ -40,8 +40,8 @@ All endpoints return JSON. Error responses follow this structure:
 {
   "error": {
     "code": "INDEX_NOT_READY",
-    "message": "Index not initialized. Run `testforge index` first.",
-    "suggestion": "Run `testforge index .` to build the search index."
+    "message": "Index not initialized. Run `greentests index` first.",
+    "suggestion": "Run `greentests index .` to build the search index."
   }
 }
 ```
@@ -376,9 +376,9 @@ proxy, configure rate limiting there. Recommended limits:
 ### Python
 
 ```python
-from testforge_ai.bridge import TestForgeBridge
+from greentests.bridge import GreenTestsBridge
 
-bridge = TestForgeBridge(Path("."))
+bridge = GreenTestsBridge(Path("."))
 symbols = bridge.search_symbols("authentication")
 ```
 

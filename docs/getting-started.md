@@ -1,11 +1,11 @@
 # Getting Started
 
-This guide walks you through installing TestForge, indexing your first
+This guide walks you through installing GreenTests, indexing your first
 project, and running your first search and test generation.
 
 ## Prerequisites
 
-Before installing TestForge, make sure you have:
+Before installing GreenTests, make sure you have:
 
 - **Rust** ≥ 1.80 — Install from [rustup.rs](https://rustup.rs)
 - **Python** ≥ 3.10 — Check with `python3 --version`
@@ -22,18 +22,18 @@ Optional (for AI features):
 
 ```bash
 # Clone the repository
-git clone https://github.com/testforge/testforge.git
+git clone https://github.com/cyrus937/testforge.git
 cd testforge
 
 # Build the Rust CLI
 cargo build --release
 
-# The binary is at target/release/testforge
+# The binary is at target/release/greentests
 # Add it to your PATH or create a symlink:
-sudo ln -s $(pwd)/target/release/testforge /usr/local/bin/testforge
+sudo ln -s $(pwd)/target/release/greentests /usr/local/bin/greentests
 
 # Verify the installation
-testforge --version
+greentests --version
 ```
 
 ### Python AI Layer
@@ -59,36 +59,36 @@ If you prefer not to install Rust and Python locally:
 ```bash
 cd docker
 docker compose build
-docker compose run testforge --help
+docker compose run greentests --help
 ```
 
 ## Your First Project
 
 ### Step 1: Initialize
 
-Navigate to your project's root directory and initialize TestForge:
+Navigate to your project's root directory and initialize GreenTests:
 
 ```bash
 cd ~/my-project
-testforge init
+greentests init
 ```
 
-This creates a `.testforge/` directory with a default configuration file.
+This creates a `.greentests/` directory with a default configuration file.
 You'll see:
 
 ```
-→ Initializing TestForge in /home/user/my-project
+→ Initializing GreenTests in /home/user/my-project
 
-  ✓ Created .testforge/config.toml
-  ✓ Created .testforge/index/
-  ✓ Created .testforge/cache/
+  ✓ Created .greentests/config.toml
+  ✓ Created .greentests/index/
+  ✓ Created .greentests/cache/
 
-  Next: Run testforge index . to build the search index.
+  Next: Run greentests index . to build the search index.
 ```
 
 ### Step 2: Configure (Optional)
 
-Edit `.testforge/config.toml` to customize behavior:
+Edit `.greentests/config.toml` to customize behavior:
 
 ```toml
 [project]
@@ -110,7 +110,7 @@ See [configuration.md](configuration.md) for all available options.
 Build the search index:
 
 ```bash
-testforge index .
+greentests index .
 ```
 
 Output:
@@ -123,7 +123,7 @@ Output:
   Files skipped:  0 (unchanged)
 ```
 
-The index is stored in `.testforge/index/testforge.db` (SQLite).
+The index is stored in `.greentests/index/greentests.db` (SQLite).
 Subsequent runs only re-index changed files.
 
 ### Step 4: Search
@@ -131,7 +131,7 @@ Subsequent runs only re-index changed files.
 Search your codebase with keywords:
 
 ```bash
-testforge search "authenticate"
+greentests search "authenticate"
 ```
 
 ```
@@ -151,13 +151,13 @@ testforge search "authenticate"
 You can filter by language or symbol kind:
 
 ```bash
-testforge search "validate" --language python --kind function
+greentests search "validate" --language python --kind function
 ```
 
 Or output as JSON for scripting:
 
 ```bash
-testforge search "payment" --format json | jq '.[].qualified_name'
+greentests search "payment" --format json | jq '.[].qualified_name'
 ```
 
 ### Step 5: Generate Tests
@@ -167,10 +167,10 @@ Set your API key and generate tests for a function:
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
 
-testforge gen-tests src/auth/service.py::authenticate_user
+greentests gen-tests src/auth/service.py::authenticate_user
 ```
 
-TestForge will:
+GreenTests will:
 1. Look up `authenticate_user` in the index
 2. Resolve its dependencies (functions it calls)
 3. Find existing tests in your project
@@ -186,7 +186,7 @@ The generated tests land in `tests/generated/` by default.
 Keep the index up to date automatically:
 
 ```bash
-testforge index . --watch
+greentests index . --watch
 ```
 
 This starts a file watcher that re-indexes changed files in real-time.
@@ -195,11 +195,11 @@ Press Ctrl+C to stop.
 ## Check Index Status
 
 ```bash
-testforge status
+greentests status
 ```
 
 ```
-  ◆ TestForge Index — /home/user/my-project
+  ◆ GreenTests Index — /home/user/my-project
 
   Files indexed:    147
   Symbols extracted: 892
@@ -214,38 +214,38 @@ testforge status
 ### "What functions touch the database?"
 
 ```bash
-testforge search "database" --kind function
+greentests search "database" --kind function
 ```
 
 ### "Generate tests for an entire module"
 
 ```bash
-testforge gen-tests src/payments/ --recursive
+greentests gen-tests src/payments/ --recursive
 ```
 
 ### "Find code similar to this function"
 
 ```bash
-testforge search "input validation and sanitization"
+greentests search "input validation and sanitization"
 ```
 
 ### "Re-index after a big refactor"
 
 ```bash
-testforge index . --clean   # Clears index first
+greentests index . --clean   # Clears index first
 ```
 
 ## Troubleshooting
 
 **"Configuration file not found"**
-Run `testforge init` in your project root first.
+Run `greentests init` in your project root first.
 
 **"Unsupported language: xyz"**
-TestForge currently supports Python, JavaScript/TypeScript, and Rust.
+GreenTests currently supports Python, JavaScript/TypeScript, and Rust.
 More languages are coming in Phase 5.
 
 **"File too large"**
-Increase `indexer.max_file_size_kb` in `.testforge/config.toml`.
+Increase `indexer.max_file_size_kb` in `.greentests/config.toml`.
 The default is 500 KB.
 
 **Slow indexing on large repos**
@@ -254,8 +254,8 @@ in your config file.
 
 ## Next Steps
 
-- Read the [Architecture](architecture.md) guide to understand how TestForge works
+- Read the [Architecture](architecture.md) guide to understand how GreenTests works
 - Explore [Configuration](configuration.md) for all tuning options
-- Check the [API Reference](api-reference.md) if you want to integrate TestForge
+- Check the [API Reference](api-reference.md) if you want to integrate GreenTests
   into your CI/CD pipeline
-- See [Contributing](contributing.md) to help improve TestForge
+- See [Contributing](contributing.md) to help improve GreenTests

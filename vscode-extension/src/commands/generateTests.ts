@@ -53,7 +53,7 @@ export class GenerateTestsCommand {
     }
 
     private async generateAndShow(target: string): Promise<void> {
-        const config = vscode.workspace.getConfiguration('testforge');
+        const config = vscode.workspace.getConfiguration('greentests');
         const framework = config.get<string>('defaultFramework', 'pytest');
 
         try {
@@ -68,7 +68,7 @@ export class GenerateTestsCommand {
             const result = await vscode.window.withProgress(
                 {
                     location: vscode.ProgressLocation.Notification,
-                    title: `TestForge: Generating tests for "${target}"...`,
+                    title: `GreenTests: Generating tests for "${target}"...`,
                     cancellable: false,
                 },
                 async (progress) => {
@@ -116,7 +116,7 @@ export class GenerateTestsCommand {
 
             const saveAction = 'Save to File';
             const action = await vscode.window.showInformationMessage(
-                `TestForge: Generated ${result.test_count} tests for ${result.target_symbol}${warnings}`,
+                `GreenTests: Generated ${result.test_count} tests for ${result.target_symbol}${warnings}`,
                 saveAction
             );
 
@@ -126,11 +126,11 @@ export class GenerateTestsCommand {
         } catch (err: any) {
             if (err.response?.status === 404) {
                 vscode.window.showErrorMessage(
-                    `TestForge: Symbol "${target}" not found. Run "TestForge: Index Project" first.`
+                    `GreenTests: Symbol "${target}" not found. Run "GreenTests: Index Project" first.`
                 );
             } else {
                 vscode.window.showErrorMessage(
-                    `TestForge: Test generation failed — ${err.message}`
+                    `GreenTests: Test generation failed — ${err.message}`
                 );
             }
         }
