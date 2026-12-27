@@ -60,7 +60,7 @@ GreenTests is a **Rust + Python** hybrid:
 |-------|----------|----------------|
 | Core engine | Rust | AST parsing, indexing, search, CLI, API server |
 | AI layer | Python | Embeddings, LLM prompts, test generation |
-| Bridge | PyO3 | Zero-overhead Rust ↔ Python interop |
+| Bridge | PyO3 | Rust ↔ Python interop (not wired yet: Python reads the SQLite index until `greentests-core` is ready) |
 
 See [docs/architecture.md](docs/architecture.md) for the full design.
 

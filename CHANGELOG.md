@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `greentests-ai`), the Python package `greentests` (was `testforge_ai`), the
   crates `greentests-*` and the project folder `.greentests/` (was
   `.testforge/`). There is no automatic migration:
-  rename `.testforge/` to `.greentests/` to keep your config, then run
-  `greentests index`. Entries below use the names of their time.
+  rename `.testforge/` to `.greentests/` to keep your config, delete the old
+  `.greentests/index/testforge.db*` files, then run `greentests index --clean`
+  (without `--clean`, old entries stay in the search index). Entries below use the names of their time.
 - Default LLM is now `claude-opus-5-5`. `llm.temperature` is replaced by
   `llm.effort` (`low` | `medium` | `high` | `xhigh` | `max`, default `high`)
   because current Claude models no longer accept sampling parameters; an old
