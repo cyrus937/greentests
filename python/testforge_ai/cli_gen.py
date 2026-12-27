@@ -50,7 +50,7 @@ def main() -> int:
         choices=list(VALID_EFFORTS),
         help="Reasoning effort override",
     )
-    parser.add_argument("--max-tokens", type=int, default=None)
+    parser.add_argument("--max-tokens", type=_positive_int, default=None)
     parser.add_argument(
         "--api-key-env",
         default=None,
@@ -220,6 +220,14 @@ def generate_tests(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
+def _positive_int(value: str) -> int:
+    """argparse type for strictly positive integers."""
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0 (got {number})")
+    return number
+
+
 def build_llm(
     provider: str,
     model: str | None = None,
@@ -246,7 +254,9 @@ def build_llm(
             api_key_env=api_key_env,
         )
         client.check_credentials()
-        budget = max_tokens or DEFAULT_MAX_TOKENS
+        budget = DEFAULT_MAX_TOKENS if max_tokens is None else max_tokens
+        if budget <= 0:
+            raise LlmConfigurationError(f"max_tokens must be greater than 0 (got {budget}).")
 
         def call_claude(prompt: str) -> str:
             return client.generate(prompt=prompt, max_tokens=budget)

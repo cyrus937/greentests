@@ -21,6 +21,7 @@ from testforge_ai.generator.providers.claude import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL,
     ClaudeProvider,
+    LlmConfigurationError,
 )
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,9 @@ class TestGenerator:
                 request = GenerationRequest(target=sym, **kwargs)
                 result = self._generate(request, all_symbols)
                 results.append(result)
+            except LlmConfigurationError:
+                # Affects every symbol (credentials, model): stop and report it.
+                raise
             except Exception as e:
                 logger.warning("Failed to generate tests for %s: %s", sym.qualified_name, e)
 
@@ -263,9 +267,11 @@ class TestGenerator:
     ) -> ClaudeProvider:
         """Initialize the LLM provider."""
         if name == "claude":
-            return ClaudeProvider(
+            provider = ClaudeProvider(
                 api_key=api_key, model=model, effort=effort, api_key_env=api_key_env
             )
+            provider.check_credentials()
+            return provider
         else:
             raise ValueError(f"Unsupported LLM provider: {name}")
 

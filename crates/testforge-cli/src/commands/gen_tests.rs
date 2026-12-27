@@ -61,7 +61,7 @@ pub struct GenTestsArgs {
     dry_run: bool,
 
     /// Maximum output tokens for the LLM response (defaults to `llm.max_tokens`)
-    #[arg(long)]
+    #[arg(long, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
     max_tokens: Option<usize>,
 }
 
@@ -139,6 +139,10 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
     let max_tokens = args.max_tokens.unwrap_or(config.llm.max_tokens);
     let edge_cases = config.generation.include_edge_cases && !args.no_edge_cases;
     let mocks = config.generation.include_mocks && !args.no_mocks;
+
+    for warning in config.generation_warnings(max_tokens) {
+        println!("  {} {}", "⚠".yellow(), warning.yellow());
+    }
 
     // Invoke the Python AI layer for each symbol
     let mut generated = 0;

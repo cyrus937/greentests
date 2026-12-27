@@ -42,9 +42,21 @@ jobs:
       - name: Run tests
         run: cargo test
 
-      - name: Frozen server still compiles
+      # The REST server is frozen, not abandoned: keep it linted and tested
+      # (once, on Linux) so it does not rot while it is out of the default build.
+      - name: Clippy (frozen server)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo check -p testforge-cli --features server
+        run: cargo clippy -p testforge-server -p testforge-cli --features testforge-cli/server --all-targets -- -D warnings
+
+      - name: Tests (frozen server)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test -p testforge-server
+
+      # Release profile (LTO, codegen-units = 1) catches failures that debug
+      # builds miss; same command as the Docker image.
+      - name: Release build
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo build --release -p testforge-cli --features server --bin testforge
 
   python:
     name: Python

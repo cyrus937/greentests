@@ -83,8 +83,14 @@ class ClaudeProvider:
             )
 
         self._api_key_env = api_key_env
+        # A dedicated variable was configured (not the SDK's own default) but
+        # is empty: refuse to fall back silently to other credentials, which
+        # could bill a different key than the one the project chose.
+        self._missing_configured_key: str | None = None
         if api_key is None and api_key_env:
             api_key = os.environ.get(api_key_env) or None
+            if api_key is None and api_key_env != "ANTHROPIC_API_KEY":
+                self._missing_configured_key = api_key_env
 
         self._api_key = api_key
         self._model = model
@@ -94,6 +100,12 @@ class ClaudeProvider:
     def _get_client(self) -> Any:
         """Lazy-initialize the Anthropic client."""
         if self._client is None:
+            if self._missing_configured_key:
+                raise LlmConfigurationError(
+                    f"llm.api_key_env is set to '{self._missing_configured_key}' but that "
+                    "environment variable is empty. Set it, or remove llm.api_key_env "
+                    "to use the default Anthropic credentials."
+                )
             try:
                 import anthropic
             except ImportError as exc:
@@ -182,16 +194,22 @@ class ClaudeProvider:
             max_tokens,
         )
 
-        message = client.beta.messages.create(
-            model=self._model,
-            max_tokens=max_tokens,
-            system=system or _DEFAULT_SYSTEM_PROMPT,
-            thinking={"type": "adaptive"},
-            output_config={"effort": self._effort},
-            betas=[_FALLBACK_BETA],
-            fallbacks="default",
-            messages=[{"role": "user", "content": prompt}],
-        )
+        try:
+            message = client.beta.messages.create(
+                model=self._model,
+                max_tokens=max_tokens,
+                system=system or _DEFAULT_SYSTEM_PROMPT,
+                thinking={"type": "adaptive"},
+                output_config={"effort": self._effort},
+                betas=[_FALLBACK_BETA],
+                fallbacks="default",
+                messages=[{"role": "user", "content": prompt}],
+            )
+        except Exception as exc:
+            config_error = _as_configuration_error(exc, self._model)
+            if config_error is not None:
+                raise config_error from exc
+            raise
 
         if message.stop_reason == "refusal":
             details = getattr(message, "stop_details", None)
@@ -239,3 +257,38 @@ def _served_by_fallback(message: Any) -> bool:
     usage = getattr(message, "usage", None)
     iterations = getattr(usage, "iterations", None) or []
     return any(getattr(entry, "type", None) == "fallback_message" for entry in iterations)
+
+
+def _as_configuration_error(exc: Exception, model: str) -> LlmConfigurationError | None:
+    """Map API errors that would hit every request to a configuration error.
+
+    An invalid key (401), a key without access (403), an unknown model (404)
+    or a request the model rejects (400, e.g. a model that does not support
+    adaptive thinking or effort) will fail the same way for every symbol, so
+    the caller should stop instead of retrying. A prompt that is too long is
+    specific to one symbol and is not mapped.
+    """
+    try:
+        import anthropic
+    except ImportError:
+        return None
+
+    message = str(getattr(exc, "message", None) or exc)
+    if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
+        return LlmConfigurationError(
+            f"The Anthropic API rejected the credentials ({message}). "
+            "Check your API key or `ant auth login` profile."
+        )
+    if isinstance(exc, anthropic.NotFoundError):
+        return LlmConfigurationError(
+            f"Model '{model}' was not found ({message}). Check llm.model in config.toml."
+        )
+    if isinstance(exc, anthropic.BadRequestError):
+        if "too long" in message.lower():
+            return None
+        return LlmConfigurationError(
+            f"The API rejected the request for model '{model}' ({message}). "
+            "Check llm.model in config.toml: test generation needs a model that "
+            "supports adaptive thinking and effort."
+        )
+    return None

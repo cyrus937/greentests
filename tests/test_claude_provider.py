@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import inspect
 import logging
 import re
@@ -41,12 +42,15 @@ _CREDENTIAL_ENV_VARS = (
 
 
 class _FakeMessages:
-    def __init__(self, response: Any):
+    def __init__(self, response: Any = None, error: Exception | None = None):
         self.response = response
+        self.error = error
         self.calls: list[dict[str, Any]] = []
 
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
         return self.response
 
 
@@ -69,9 +73,11 @@ def _response(
     )
 
 
-def _provider_with(response: Any, **kwargs: Any) -> tuple[ClaudeProvider, _FakeMessages]:
+def _provider_with(
+    response: Any = None, error: Exception | None = None, **kwargs: Any
+) -> tuple[ClaudeProvider, _FakeMessages]:
     provider = ClaudeProvider(**kwargs)
-    messages = _FakeMessages(response)
+    messages = _FakeMessages(response, error)
     provider._client = SimpleNamespace(beta=SimpleNamespace(messages=messages))
     return provider, messages
 
@@ -162,6 +168,53 @@ def test_thinking_only_truncation_raises():
         provider.generate("p")
 
 
+# ── API errors ──────────────────────────────────────────────────────
+
+
+def _api_error(kind: str, status: int, message: str) -> Exception:
+    anthropic = pytest.importorskip("anthropic")
+    httpx2 = pytest.importorskip("httpx2")
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(status, request=request)
+    error_class = getattr(anthropic, kind)
+    return error_class(message, response=response, body=None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "expected"),
+    [
+        ("BadRequestError", 400, "llm.model"),
+        ("NotFoundError", 404, "llm.model"),
+        ("AuthenticationError", 401, "credentials"),
+        ("PermissionDeniedError", 403, "credentials"),
+    ],
+)
+def test_errors_affecting_every_request_become_configuration_errors(
+    kind: str, status: int, expected: str
+):
+    error = _api_error(kind, status, "thinking.type: adaptive is not supported")
+    provider, _ = _provider_with(error=error, model="claude-3-5-sonnet-20241022")
+    with pytest.raises(LlmConfigurationError, match=expected):
+        provider.generate("p")
+
+
+def test_prompt_too_long_is_not_a_configuration_error():
+    """Specific to one large symbol: the other symbols must still be tried."""
+    anthropic = pytest.importorskip("anthropic")
+    error = _api_error("BadRequestError", 400, "prompt is too long: 1200000 tokens > 1000000")
+    provider, _ = _provider_with(error=error)
+    with pytest.raises(anthropic.BadRequestError):
+        provider.generate("p")
+
+
+def test_server_errors_are_not_configuration_errors():
+    anthropic = pytest.importorskip("anthropic")
+    error = _api_error("InternalServerError", 500, "overloaded")
+    provider, _ = _provider_with(error=error)
+    with pytest.raises(anthropic.InternalServerError):
+        provider.generate("p")
+
+
 # ── Fallback detection ──────────────────────────────────────────────
 
 
@@ -205,6 +258,27 @@ def test_custom_api_key_env_is_used(monkeypatch: pytest.MonkeyPatch):
     assert provider._get_client().api_key == "sk-test"
 
 
+def test_empty_custom_api_key_env_does_not_fall_back_to_another_key(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A configured variable that is empty must not silently bill ANTHROPIC_API_KEY."""
+    pytest.importorskip("anthropic")
+    monkeypatch.delenv("MY_TEAM_CLAUDE_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-personal")
+
+    with pytest.raises(LlmConfigurationError, match="MY_TEAM_CLAUDE_KEY"):
+        ClaudeProvider(api_key_env="MY_TEAM_CLAUDE_KEY").check_credentials()
+
+
+def test_default_api_key_env_still_allows_other_credentials(monkeypatch: pytest.MonkeyPatch):
+    """api_key_env = ANTHROPIC_API_KEY (the default) keeps the SDK's normal resolution."""
+    pytest.importorskip("anthropic")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token")
+
+    ClaudeProvider(api_key_env="ANTHROPIC_API_KEY").check_credentials()  # does not raise
+
+
 @pytest.mark.usefixtures("no_credentials")
 def test_missing_custom_api_key_env_is_named_in_the_error():
     pytest.importorskip("anthropic")
@@ -213,6 +287,20 @@ def test_missing_custom_api_key_env_is_named_in_the_error():
 
 
 # ── cli_gen setup ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("value", ["0", "-5"])
+def test_cli_rejects_non_positive_max_tokens(value: str):
+    with pytest.raises(argparse.ArgumentTypeError):
+        cli_gen._positive_int(value)
+
+
+def test_build_llm_rejects_zero_budget(monkeypatch: pytest.MonkeyPatch):
+    """0 must not be silently replaced by the default budget."""
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    with pytest.raises(LlmConfigurationError, match="max_tokens"):
+        cli_gen.build_llm("claude", max_tokens=0)
 
 
 def test_unknown_provider_is_a_configuration_error():
@@ -277,14 +365,65 @@ def test_default_model_matches_rust_config():
 # ── TestGenerator ───────────────────────────────────────────────────
 
 
-def test_test_generator_uses_configured_model_and_effort(tmp_path: Path):
-    from testforge_ai.generator.engine import TestGenerator
-
-    index_dir = tmp_path / ".testforge" / "index"
+def _project_with_index(root: Path) -> Path:
+    index_dir = root / ".testforge" / "index"
     index_dir.mkdir(parents=True)
     (index_dir / "testforge.db").touch()
+    return root
 
-    generator = TestGenerator(tmp_path, model="claude-sonnet-5-5", effort="low")
+
+def test_test_generator_uses_configured_model_and_effort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from testforge_ai.generator.engine import TestGenerator
+
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    generator = TestGenerator(
+        _project_with_index(tmp_path), model="claude-sonnet-5-5", effort="low"
+    )
 
     assert generator.provider.model_name == "claude-sonnet-5-5"
     assert generator.provider.effort == "low"
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_test_generator_fails_fast_without_credentials(tmp_path: Path):
+    from testforge_ai.generator.engine import TestGenerator
+
+    pytest.importorskip("anthropic")
+    with pytest.raises(LlmConfigurationError):
+        TestGenerator(_project_with_index(tmp_path / "project"))
+
+
+def test_generate_for_file_does_not_swallow_configuration_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A configuration error must surface, not turn into an empty result list."""
+    from testforge_ai.bridge import SymbolInfo
+    from testforge_ai.generator.engine import TestGenerator
+
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    generator = TestGenerator(_project_with_index(tmp_path))
+
+    symbol = SymbolInfo(
+        name="add",
+        qualified_name="add",
+        kind="function",
+        language="python",
+        file_path="calc.py",
+        start_line=1,
+        end_line=2,
+        source="def add(a, b):\n    return a + b\n",
+    )
+    monkeypatch.setattr(generator.bridge, "get_symbols_in_file", lambda _path: [symbol])
+    monkeypatch.setattr(generator.bridge, "get_all_symbols", lambda: [symbol])
+
+    def reject(**_kwargs: Any) -> str:
+        raise LlmConfigurationError("Model 'x' was not found")
+
+    monkeypatch.setattr(generator.provider, "generate", reject)
+
+    with pytest.raises(LlmConfigurationError):
+        generator.generate_for_file("calc.py")

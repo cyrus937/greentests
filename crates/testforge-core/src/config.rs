@@ -30,6 +30,13 @@ pub struct Config {
     pub llm: LlmConfig,
     pub generation: GenerationConfig,
     pub server: ServerConfig,
+
+    /// Notes about old defaults upgraded by [`Config::load`] (not saved).
+    ///
+    /// They only matter for test generation, so commands that call the LLM
+    /// show them (see [`Config::generation_warnings`]); other commands stay quiet.
+    #[serde(skip)]
+    pub upgrade_notes: Vec<String>,
 }
 
 /// Project-level metadata.
@@ -229,6 +236,17 @@ impl Default for ServerConfig {
     }
 }
 
+/// Warning for an output budget that leaves little room once adaptive
+/// thinking is counted, or `None` when the budget is comfortable.
+pub fn small_budget_warning(max_tokens: usize) -> Option<String> {
+    (max_tokens < MIN_RECOMMENDED_LLM_MAX_TOKENS).then(|| {
+        format!(
+            "max_tokens {max_tokens} leaves little room once thinking is counted; \
+             generated tests may be truncated (recommended: {DEFAULT_LLM_MAX_TOKENS})"
+        )
+    })
+}
+
 // ── Loading & Saving ─────────────────────────────────────────────────
 
 /// Name of the hidden config directory.
@@ -258,11 +276,21 @@ impl Config {
 
         let content = std::fs::read_to_string(path)?;
         let mut config: Config = toml::from_str(&content)?;
-        for note in config.upgrade_legacy_defaults() {
-            tracing::warn!("{} ({})", note, path.display());
-        }
         config.validate()?;
+        config.upgrade_notes = config.upgrade_legacy_defaults();
+        for note in &config.upgrade_notes {
+            tracing::debug!("{} ({})", note, path.display());
+        }
         Ok(config)
+    }
+
+    /// Warnings to show before generating tests with `max_tokens` as the
+    /// output budget: upgraded old defaults, and a budget too small once
+    /// thinking is counted.
+    pub fn generation_warnings(&self, max_tokens: usize) -> Vec<String> {
+        let mut warnings = self.upgrade_notes.clone();
+        warnings.extend(small_budget_warning(max_tokens));
+        warnings
     }
 
     /// Replace defaults written by older versions of `testforge init`.
@@ -271,9 +299,10 @@ impl Config {
     /// still name a model that rejects adaptive thinking and `effort`, with
     /// a `max_tokens` too small for thinking. Those untouched defaults are
     /// upgraded in memory (the file is not rewritten). A small `max_tokens`
-    /// set on purpose with a current model only triggers a warning.
+    /// set on purpose with a current model is kept (see
+    /// [`small_budget_warning`]).
     ///
-    /// Returns one human-readable note per change or warning.
+    /// Returns one human-readable note per change.
     pub fn upgrade_legacy_defaults(&mut self) -> Vec<String> {
         let mut notes = Vec::new();
 
@@ -291,12 +320,6 @@ impl Config {
                 ));
                 self.llm.max_tokens = DEFAULT_LLM_MAX_TOKENS;
             }
-        } else if self.llm.max_tokens < MIN_RECOMMENDED_LLM_MAX_TOKENS {
-            notes.push(format!(
-                "llm.max_tokens {} leaves little room once thinking is counted; \
-                 generated tests may be truncated (recommended: {DEFAULT_LLM_MAX_TOKENS})",
-                self.llm.max_tokens
-            ));
         }
 
         notes
@@ -512,6 +535,8 @@ mod tests {
         assert_eq!(config.llm.model, DEFAULT_LLM_MODEL);
         assert_eq!(config.llm.max_tokens, DEFAULT_LLM_MAX_TOKENS);
         assert_eq!(config.llm.effort, "high");
+        assert_eq!(config.upgrade_notes.len(), 2);
+        assert_eq!(config.generation_warnings(config.llm.max_tokens).len(), 2);
 
         // The file itself is left untouched.
         let on_disk = std::fs::read_to_string(&path).unwrap();
@@ -531,15 +556,44 @@ mod tests {
     }
 
     #[test]
-    fn small_max_tokens_with_current_model_only_warns() {
-        let mut config = Config::default();
-        config.llm.max_tokens = 4096;
+    fn small_max_tokens_with_current_model_is_kept_and_quiet_on_load() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[llm]\nmodel = \"claude-opus-5-5\"\nmax_tokens = 4096\n",
+        )
+        .unwrap();
 
-        let notes = config.upgrade_legacy_defaults();
+        let config = Config::load(&path).unwrap();
         assert_eq!(config.llm.max_tokens, 4096);
-        assert_eq!(config.llm.model, DEFAULT_LLM_MODEL);
-        assert_eq!(notes.len(), 1);
-        assert!(notes[0].contains("truncated"));
+        // Nothing to report for commands that do not call the LLM...
+        assert!(config.upgrade_notes.is_empty());
+        // ...but generation warns about the small budget.
+        let warnings = config.generation_warnings(config.llm.max_tokens);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("truncated"));
+    }
+
+    #[test]
+    fn small_budget_warning_threshold() {
+        assert!(small_budget_warning(4096).is_some());
+        assert!(small_budget_warning(MIN_RECOMMENDED_LLM_MAX_TOKENS).is_none());
+        assert!(small_budget_warning(DEFAULT_LLM_MAX_TOKENS).is_none());
+    }
+
+    #[test]
+    fn invalid_config_fails_before_any_upgrade_note() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[llm]\nmodel = \"claude-sonnet-4-20250514\"\nmax_tokens = 0\n",
+        )
+        .unwrap();
+
+        let err = Config::load(&path).unwrap_err();
+        assert!(err.to_string().contains("max_tokens"));
     }
 
     #[test]

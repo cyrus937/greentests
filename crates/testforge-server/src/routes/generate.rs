@@ -71,6 +71,17 @@ pub async fn generate_tests(
     State(state): State<Arc<AppState>>,
     Json(req): Json<GenerateRequest>,
 ) -> Result<(StatusCode, Json<GenerateJobResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let max_tokens =
+        resolve_max_tokens(req.max_tokens, state.config.llm.max_tokens).map_err(|msg| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse::bad_request(&msg)),
+            )
+        })?;
+    for warning in state.config.generation_warnings(max_tokens) {
+        tracing::warn!("{warning}");
+    }
+
     // Verify target exists
     let target_name = req.target.clone();
     {
@@ -202,6 +213,16 @@ impl Clone for GenerateResultResponse {
     }
 }
 
+/// Output budget for a generation request: the request value if given,
+/// otherwise the configured default. Zero is rejected.
+fn resolve_max_tokens(requested: Option<usize>, configured: usize) -> Result<usize, String> {
+    match requested {
+        Some(0) => Err("max_tokens must be greater than 0".into()),
+        Some(value) => Ok(value),
+        None => Ok(configured),
+    }
+}
+
 /// Invoke the Python test generation backend via subprocess.
 ///
 /// Generation options come from the request; the model, effort, API key
@@ -213,7 +234,8 @@ async fn invoke_python_gen(
 ) -> Result<GenerateResult, String> {
     let target = req.target.as_str();
     let framework = req.framework.as_str();
-    let max_tokens = req.max_tokens.unwrap_or(llm.max_tokens);
+    // Already validated by the handler; fall back to the config otherwise.
+    let max_tokens = resolve_max_tokens(req.max_tokens, llm.max_tokens).unwrap_or(llm.max_tokens);
 
     let mut cmd = tokio::process::Command::new("python3");
     cmd.arg("-m")
@@ -224,6 +246,8 @@ async fn invoke_python_gen(
         .arg(target)
         .arg("--framework")
         .arg(framework)
+        .arg("--provider")
+        .arg(&llm.provider)
         .arg("--model")
         .arg(&llm.model)
         .arg("--effort")
@@ -284,4 +308,24 @@ async fn invoke_python_gen(
             })
             .unwrap_or_default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_tokens_defaults_to_config() {
+        assert_eq!(resolve_max_tokens(None, 16000), Ok(16000));
+    }
+
+    #[test]
+    fn max_tokens_from_request_wins() {
+        assert_eq!(resolve_max_tokens(Some(32000), 16000), Ok(32000));
+    }
+
+    #[test]
+    fn zero_max_tokens_is_rejected() {
+        assert!(resolve_max_tokens(Some(0), 16000).is_err());
+    }
 }

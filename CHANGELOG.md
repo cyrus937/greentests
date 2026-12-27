@@ -42,6 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Cargo.lock` is no longer listed in `.gitignore`.
 - The Docker image builds the `server` feature again, so
   `docker compose` can run `testforge serve`.
+- Search queries with query-syntax characters now search their words
+  (`user:login` finds `login`) instead of silently matching nothing.
+- API errors that would hit every symbol (invalid key, unknown model, a model
+  that rejects adaptive thinking or effort) now stop `gen-tests` after the
+  first symbol with a clear message.
+- `TestGenerator` checks credentials when it is created and no longer turns
+  configuration errors into an empty result list.
+- A configured `llm.api_key_env` that is empty is now an error instead of
+  silently falling back to other credentials.
+- `max_tokens = 0` is rejected (CLI and server) instead of silently using
+  the default budget.
+- The small-`max_tokens` and upgraded-defaults warnings are only shown by
+  commands that generate tests, not by `index`, `search` or `status`.
+- The REST generate route forwards `llm.provider`.
+- CI lints and tests the frozen server crate and runs a release build.
 
 ## [0.1.0] — 2025-01-15
 
