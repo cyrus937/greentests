@@ -7,18 +7,23 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use greentests_core::config::CONFIG_DIR;
 use greentests_core::models::{
     IndexStatus, Language, MatchSource, SearchResult, Symbol, SymbolKind,
 };
+use greentests_core::paths::with_forward_slashes;
 use greentests_core::{Config, GreenTestsError, Result};
+use greentests_indexer::store::IndexStore;
 use greentests_indexer::{IndexReport, Indexer};
 use greentests_search::{ranking, SearchEngine, SearchQuery};
 
-/// Candidates fetched when filters are set. Filters run after ranking, so
-/// fetching only `limit` candidates would miss matches ranked lower.
-const FILTERED_CANDIDATES: usize = 1000;
+/// Minimum number of candidates fetched. Filters, name boosts and the limit per
+/// file apply afterwards: fetching only `limit` candidates would miss results.
+const MIN_CANDIDATES: usize = 1000;
+
+const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Maximum results from a single file, to keep results diverse.
 const MAX_RESULTS_PER_FILE: usize = 5;
@@ -100,18 +105,36 @@ impl Project {
     /// With `clean`, every file is parsed again. Searches can run meanwhile and
     /// use the old index; another `index` waits for this one to finish.
     pub fn index(&self, clean: bool) -> Result<IndexOutcome> {
-        let _lock = self.lock_for_indexing()?;
-        let mut indexer = self.indexer()?;
+        self.index_unless(clean, || false)
+    }
+
+    /// Like [`index()`](Self::index), but call `cancelled` regularly while
+    /// waiting for another run, and give up when it returns `true`.
+    pub fn index_unless(
+        &self,
+        clean: bool,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<IndexOutcome> {
+        let _lock = self.lock_for_indexing(cancelled)?;
+        let mut indexer = Indexer::new(self.config.clone(), &self.root)?;
         let report = if clean {
             indexer.reindex_full()?
         } else {
             indexer.index_full()?
         };
 
-        let mut engine = SearchEngine::open(&self.search_dir(), &self.config)?;
         if clean {
-            engine.clear_vectors()?;
+            // Vectors refer to symbol identifiers that no longer exist.
+            remove_dir(&self.search_dir().join("vectors"))?;
         }
+        let mut engine = match self.search_engine() {
+            Err(error) if clean => {
+                tracing::warn!("{error}");
+                remove_dir(&self.search_dir())?;
+                self.search_engine()?
+            }
+            result => result?,
+        };
 
         // The search index is out of date when files changed in this run, but
         // also when an earlier run stopped before updating it.
@@ -141,22 +164,17 @@ impl Project {
         if query.query.trim().is_empty() {
             return Err(GreenTestsError::EmptyQuery);
         }
-        self.require_index()?;
+        let store = self.store()?;
         if query.limit == 0 {
             return Ok(Vec::new());
         }
+        let mut query = query.clone();
+        query.path_prefix = query.path_prefix.as_deref().map(with_forward_slashes);
 
         let mut results = if self.has_search_index() {
-            let engine = SearchEngine::open(&self.search_dir(), &self.config)?;
-            let mut candidates = query.clone();
-            if query.language.is_some()
-                || query.kind_filter.is_some()
-                || query.path_prefix.is_some()
-            {
-                candidates.limit = query.limit.max(FILTERED_CANDIDATES);
-            }
+            let candidates = query.clone().with_limit(query.limit.max(MIN_CANDIDATES));
             // Queries are not embedded yet: full-text search only.
-            let mut results = engine.search(&candidates, None)?;
+            let mut results = self.search_engine()?.search(&candidates, None)?;
             rank(&mut results, &query.query);
             ranking::deduplicate(&mut results);
             ranking::diversify(&mut results, MAX_RESULTS_PER_FILE);
@@ -166,7 +184,7 @@ impl Project {
         };
 
         if results.is_empty() {
-            results = self.search_substring(query)?;
+            results = search_substring(store.all_symbols()?, &query);
         }
         results.truncate(query.limit);
         Ok(results)
@@ -174,75 +192,84 @@ impl Project {
 
     /// List indexed symbols, ordered by file and line.
     pub fn symbols(&self, filter: &SymbolFilter) -> Result<Vec<Symbol>> {
-        self.require_index()?;
-        let mut symbols = self.indexer()?.all_symbols()?;
+        let prefix = filter.path_prefix.as_deref().map(with_forward_slashes);
+        let mut symbols = self.store()?.all_symbols()?;
         symbols.retain(|symbol| {
             filter.language.map_or(true, |l| l == symbol.language)
                 && filter.kind.map_or(true, |k| k == symbol.kind)
-                && has_prefix(symbol, filter.path_prefix.as_deref())
+                && has_prefix(symbol, prefix.as_deref())
         });
         Ok(symbols)
     }
 
     /// State of the index. All counters are zero when it was never built.
     pub fn status(&self) -> Result<IndexStatus> {
-        if !self.has_index() {
-            return Ok(IndexStatus {
+        match self.store() {
+            Ok(store) => store.status(),
+            Err(GreenTestsError::IndexNotReady) => Ok(IndexStatus {
                 file_count: 0,
                 symbol_count: 0,
                 embedding_count: 0,
                 languages: Vec::new(),
                 last_indexed: None,
                 watcher_active: false,
-            });
+            }),
+            Err(error) => Err(error),
         }
-        self.indexer()?.status()
     }
 
-    fn search_substring(&self, query: &SearchQuery) -> Result<Vec<SearchResult>> {
-        let needle = query.query.to_lowercase();
-        let contains = |text: &str| text.to_lowercase().contains(&needle);
-
-        let mut results: Vec<_> = self
-            .indexer()?
-            .all_symbols()?
-            .into_iter()
-            .filter(|s| {
-                contains(&s.name)
-                    || contains(&s.qualified_name)
-                    || s.docstring.as_deref().is_some_and(contains)
-                    || contains(&s.source)
-            })
-            .filter(|s| {
-                query.language.map_or(true, |l| l == s.language)
-                    && query
-                        .kind_filter
-                        .as_ref()
-                        .map_or(true, |k| *k == s.kind.to_string())
-                    && has_prefix(s, query.path_prefix.as_deref())
-            })
-            .map(|symbol| SearchResult {
-                symbol,
-                score: 0.5,
-                match_source: MatchSource::FullText,
-            })
-            .collect();
-        rank(&mut results, &query.query);
-        Ok(results)
+    /// Size of the search index.
+    pub fn search_index_size(&self) -> Result<SearchIndexSize> {
+        if !self.has_search_index() {
+            return Ok(SearchIndexSize {
+                documents: 0,
+                vectors: 0,
+            });
+        }
+        let engine = self.search_engine()?;
+        Ok(SearchIndexSize {
+            documents: engine.text_doc_count()?,
+            vectors: engine.vector_count(),
+        })
     }
 
     /// Wait until no other thread or process indexes this project. The lock is
     /// released when the returned file is closed, even if the process dies.
-    fn lock_for_indexing(&self) -> Result<File> {
+    fn lock_for_indexing(&self, mut cancelled: impl FnMut() -> bool) -> Result<File> {
         let path = self.root.join(CONFIG_DIR).join("index").join("index.lock");
         std::fs::create_dir_all(path.parent().expect("path has a parent"))?;
         let file = File::create(path)?;
-        fs4::FileExt::lock_exclusive(&file)?;
-        Ok(file)
+        let busy = fs4::lock_contended_error().raw_os_error();
+        // Polling rather than a blocking call, which a signal could interrupt
+        // and which could not be cancelled.
+        loop {
+            match fs4::FileExt::try_lock_exclusive(&file) {
+                Ok(()) => return Ok(file),
+                Err(error) if error.raw_os_error() == busy => {}
+                Err(error) => return Err(error.into()),
+            }
+            if cancelled() {
+                return Err(GreenTestsError::internal(
+                    "Cancelled while waiting for another index run",
+                ));
+            }
+            std::thread::sleep(LOCK_POLL_INTERVAL);
+        }
     }
 
-    fn indexer(&self) -> Result<Indexer> {
-        Indexer::new(self.config.clone(), &self.root)
+    /// The symbol database, for reading.
+    fn store(&self) -> Result<IndexStore> {
+        IndexStore::open_for_reading(&Indexer::db_path(&self.root))?
+            .ok_or(GreenTestsError::IndexNotReady)
+    }
+
+    fn search_engine(&self) -> Result<SearchEngine> {
+        SearchEngine::open(&self.search_dir(), &self.config).map_err(|error| {
+            GreenTestsError::internal(format!(
+                "Cannot open the search index: {error}. \
+                 Run `greentests index --clean` to rebuild it."
+            ))
+        })
     }
 
     fn search_dir(&self) -> PathBuf {
@@ -252,18 +279,44 @@ impl Project {
     fn has_search_index(&self) -> bool {
         self.search_dir().join("tantivy").join("meta.json").exists()
     }
+}
 
-    fn has_index(&self) -> bool {
-        Indexer::db_path(&self.root).exists()
+fn remove_dir(path: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
+}
 
-    fn require_index(&self) -> Result<()> {
-        if self.has_index() {
-            Ok(())
-        } else {
-            Err(GreenTestsError::IndexNotReady)
-        }
-    }
+/// Used when the full-text index finds nothing, e.g. for a part of a word.
+fn search_substring(symbols: Vec<Symbol>, query: &SearchQuery) -> Vec<SearchResult> {
+    let needle = query.query.to_lowercase();
+    let contains = |text: &str| text.to_lowercase().contains(&needle);
+
+    let mut results: Vec<_> = symbols
+        .into_iter()
+        .filter(|s| {
+            contains(&s.name)
+                || contains(&s.qualified_name)
+                || s.docstring.as_deref().is_some_and(contains)
+                || contains(&s.source)
+        })
+        .filter(|s| {
+            query.language.map_or(true, |l| l == s.language)
+                && query
+                    .kind_filter
+                    .as_ref()
+                    .map_or(true, |k| *k == s.kind.to_string())
+                && has_prefix(s, query.path_prefix.as_deref())
+        })
+        .map(|symbol| SearchResult {
+            symbol,
+            score: 0.5,
+            match_source: MatchSource::FullText,
+        })
+        .collect();
+    rank(&mut results, &query.query);
+    results
 }
 
 /// Parse a language name or file extension, e.g. `"python"` or `"py"`.
@@ -368,7 +421,10 @@ mod tests {
 
         // Same number of symbols, and the search index is not updated.
         std::fs::write(dir.path().join("a.py"), "def beta():\n    pass\n").unwrap();
-        project.indexer().unwrap().index_full().unwrap();
+        Indexer::new(project.config.clone(), &project.root)
+            .unwrap()
+            .index_full()
+            .unwrap();
 
         assert!(project.index(false).unwrap().search_index.is_some());
         assert!(project
@@ -433,6 +489,109 @@ mod tests {
             assert!(runs.iter().all(|run| run.is_ok()));
             assert_eq!(reader.join().unwrap(), 0);
         });
+    }
+
+    #[test]
+    fn missing_path_does_not_fall_back_to_a_parent_project() {
+        let (dir, _project) = project(&[("auth.py", AUTH)]);
+        for path in [dir.path().join("typo"), PathBuf::from("no-such-directory")] {
+            let error = Project::discover(&path).unwrap_err();
+            assert!(
+                matches!(error, GreenTestsError::FileNotFound { .. }),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_file_does_not_take_the_place_of_the_others() {
+        let big: String = (0..30)
+            .map(|i| format!("def token_{i}():\n    pass\n\n"))
+            .collect();
+        let mut files = vec![("big.py", big.as_str())];
+        let small = "def use():\n    token = 1\n    return token\n";
+        files.extend(["a.py", "b.py", "c.py", "d.py", "e.py"].map(|name| (name, small)));
+        let (_dir, project) = project(&files);
+        project.index(false).unwrap();
+
+        let results = project
+            .search(&SearchQuery::new("token").with_limit(10))
+            .unwrap();
+        assert_eq!(results.len(), 10);
+    }
+
+    #[test]
+    fn clean_run_repairs_a_damaged_search_index() {
+        for damaged in ["vectors/vectors.bin", "tantivy/meta.json"] {
+            let (_dir, project) = project(&[("auth.py", AUTH)]);
+            project.index(false).unwrap();
+            std::fs::write(project.search_dir().join(damaged), "x").unwrap();
+
+            let error = project.search(&SearchQuery::new("login")).unwrap_err();
+            assert!(error.to_string().contains("index --clean"), "{error}");
+            project.index(true).unwrap();
+            assert_eq!(
+                names(&project.search(&SearchQuery::new("login")).unwrap())[0],
+                "login"
+            );
+        }
+    }
+
+    #[test]
+    fn project_can_be_read_during_its_first_index() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        for _ in 0..10 {
+            let (_dir, project) = project(&[("auth.py", AUTH)]);
+            let done = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let readers: Vec<_> = (0..3)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            while !done.load(Ordering::Relaxed) {
+                                project.status().unwrap();
+                                match project.symbols(&SymbolFilter::default()) {
+                                    Ok(symbols) => assert_eq!(symbols.len(), 3),
+                                    Err(GreenTestsError::IndexNotReady) => {}
+                                    Err(error) => panic!("{error}"),
+                                }
+                            }
+                        })
+                    })
+                    .collect();
+                let run = project.index(false);
+                done.store(true, Ordering::Relaxed);
+                run.unwrap();
+                for reader in readers {
+                    reader.join().unwrap();
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn empty_database_is_not_an_index() {
+        let (_dir, project) = project(&[("auth.py", AUTH)]);
+        // What a first run that failed leaves behind.
+        Indexer::new(project.config.clone(), &project.root).unwrap();
+        let error = project.search(&SearchQuery::new("login")).unwrap_err();
+        assert!(matches!(error, GreenTestsError::IndexNotReady));
+        let error = project.symbols(&SymbolFilter::default()).unwrap_err();
+        assert!(matches!(error, GreenTestsError::IndexNotReady));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn path_filters_accept_backslashes() {
+        let (_dir, project) = project(&[("src/auth.py", AUTH), ("b.py", AUTH)]);
+        project.index(false).unwrap();
+        let filter = SymbolFilter {
+            path_prefix: Some("src\\".into()),
+            ..Default::default()
+        };
+        assert_eq!(project.symbols(&filter).unwrap().len(), 3);
+        let query = SearchQuery::new("login").with_path_prefix("src\\");
+        assert_eq!(project.search(&query).unwrap().len(), 1);
     }
 
     #[test]

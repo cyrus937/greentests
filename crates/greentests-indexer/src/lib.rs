@@ -19,9 +19,10 @@ pub mod symbols;
 pub mod walker;
 pub mod watcher;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use greentests_core::models::{IndexStatus, IndexedFile, Language, Symbol};
+use greentests_core::paths::with_forward_slashes;
 use greentests_core::{Config, GreenTestsError, Result};
 use tracing::{info, warn};
 
@@ -34,23 +35,16 @@ pub use walker::FileWalker;
 /// Ties together file walking, parsing, symbol extraction, and persistence.
 pub struct Indexer {
     config: Config,
-    project_root: std::path::PathBuf,
+    project_root: PathBuf,
     store: IndexStore,
     parser: Parser,
 }
 
-/// Use `/` on every platform, so that path filters written with it also match
-/// on Windows.
-fn with_forward_slashes(path: &Path) -> std::path::PathBuf {
-    if cfg!(windows) {
-        path.to_string_lossy().replace('\\', "/").into()
-    } else {
-        path.to_path_buf()
-    }
-}
-
 impl Indexer {
     /// Create a new indexer for the given project root.
+    ///
+    /// Two indexers must not work on the same project: go through
+    /// `greentests_engine::Project`, which takes a lock.
     pub fn new(config: Config, project_root: &Path) -> Result<Self> {
         let store = IndexStore::open(&Self::db_path(project_root))?;
         let parser = Parser::new()?;
@@ -64,7 +58,7 @@ impl Indexer {
     }
 
     /// Path of the index database of a project.
-    pub fn db_path(project_root: &Path) -> std::path::PathBuf {
+    pub fn db_path(project_root: &Path) -> PathBuf {
         project_root
             .join(greentests_core::config::CONFIG_DIR)
             .join("index")
@@ -126,6 +120,9 @@ impl Indexer {
                         report.files_skipped += 1;
                     }
                 }
+                // The database itself failed (full disk, for instance): give
+                // up, so that the old content is kept.
+                Err(e @ GreenTestsError::Database { .. }) => return Err(e),
                 Err(e) => {
                     warn!(
                         path = %file_path.display(),
@@ -165,11 +162,10 @@ impl Indexer {
             path.to_path_buf()
         };
 
-        let rel_path = with_forward_slashes(
-            abs_path
-                .strip_prefix(&self.project_root)
-                .unwrap_or(&abs_path),
-        );
+        let rel_path = abs_path
+            .strip_prefix(&self.project_root)
+            .unwrap_or(&abs_path);
+        let rel_path = PathBuf::from(with_forward_slashes(&rel_path.to_string_lossy()));
 
         // Detect language
         let extension = abs_path.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -263,7 +259,7 @@ pub struct IndexReport {
     pub files_skipped: usize,
     pub files_failed: usize,
     pub symbols_extracted: usize,
-    pub errors: Vec<(std::path::PathBuf, String)>,
+    pub errors: Vec<(PathBuf, String)>,
 }
 
 impl IndexReport {
@@ -282,4 +278,32 @@ pub fn compute_hash(content: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(content.as_bytes());
     format!("{:x}", hasher.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn database_error_cancels_the_whole_run() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("a.py"), "def alpha():\n    pass\n").unwrap();
+        let mut indexer = Indexer::new(Config::default(), dir.path()).unwrap();
+        indexer.index_full().unwrap();
+        let generation = indexer.generation().unwrap();
+
+        // Stands for a full disk: every insertion fails.
+        rusqlite::Connection::open(Indexer::db_path(dir.path()))
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON symbols
+                 BEGIN SELECT RAISE(ABORT, 'disk is full'); END",
+            )
+            .unwrap();
+
+        let error = indexer.reindex_full().unwrap_err();
+        assert!(error.to_string().contains("disk is full"), "{error}");
+        assert_eq!(indexer.all_symbols().unwrap()[0].name, "alpha");
+        assert_eq!(indexer.generation().unwrap(), generation);
+    }
 }

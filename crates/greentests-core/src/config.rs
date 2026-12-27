@@ -372,7 +372,14 @@ impl Config {
 
     /// Walk up from `start` looking for a `.greentests/` directory.
     fn find_project_root(start: &Path) -> Result<PathBuf> {
-        let start = dunce::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+        // A path that does not exist must not select the project of a parent
+        // directory: `index typo --clean` would erase its index.
+        let start = dunce::canonicalize(start).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => GreenTestsError::FileNotFound {
+                path: start.to_path_buf(),
+            },
+            _ => e.into(),
+        })?;
         let mut current = start.as_path();
 
         loop {

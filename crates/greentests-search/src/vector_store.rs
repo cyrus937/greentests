@@ -68,14 +68,17 @@ impl VectorStore {
         std::fs::create_dir_all(dir)?;
         let persist_path = dir.join("vectors.bin");
 
-        let inner = if persist_path.exists() {
-            Self::load_from_disk(&persist_path)?
-        } else {
-            VectorStoreInner {
-                dimension: 0,
-                ids: Vec::new(),
-                vectors: Vec::new(),
+        let inner = match Self::load_from_disk(&persist_path) {
+            Err(GreenTestsError::Io { source })
+                if source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                VectorStoreInner {
+                    dimension: 0,
+                    ids: Vec::new(),
+                    vectors: Vec::new(),
+                }
             }
+            result => result?,
         };
 
         info!(

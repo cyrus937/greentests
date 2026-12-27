@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use greentests_core::models::*;
 use greentests_core::{GreenTestsError, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use tracing::debug;
 
 /// Persistent storage for the code index.
@@ -16,25 +16,67 @@ pub struct IndexStore {
 }
 
 impl IndexStore {
-    /// Open (or create) the SQLite database at the given path.
+    /// Open the SQLite database at the given path for writing, creating it if
+    /// needed.
     pub fn open(path: &Path) -> Result<Self> {
+        if !path.exists() {
+            Self::create(path)?;
+        }
+        let store = Self::configure(Connection::open(path)?)?;
+        store.migrate()?;
+        Ok(store)
+    }
+
+    /// Open an existing index for reading. Returns `None` when the project was
+    /// never successfully indexed.
+    pub fn open_for_reading(path: &Path) -> Result<Option<Self>> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        // Not `READ_ONLY`: SQLite may have to create the shared-memory file
+        // that lets readers and a writer work at the same time.
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch("PRAGMA query_only = ON;")?;
+        let store = Self { conn };
+        Ok(store.generation()?.map(|_| store))
+    }
+
+    /// Prepare the database under a temporary name, so that readers never see
+    /// (or lock) one that is not ready.
+    fn create(path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        let temporary = path.with_extension("db.new");
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            // Left by a process that was killed here
+            let mut leftover = temporary.clone().into_os_string();
+            leftover.push(suffix);
+            match std::fs::remove_file(leftover) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
 
-        let conn = Connection::open(path)?;
+        let store = Self::configure(Connection::open(&temporary)?)?;
+        store.migrate()?;
+        store.conn.close().map_err(|(_, error)| error)?;
+        std::fs::rename(&temporary, path)?;
+        Ok(())
+    }
 
-        // Performance tuning for a local-only database
+    /// Performance tuning for a local-only database.
+    fn configure(conn: Connection) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              PRAGMA cache_size = -64000;", // 64 MB cache
         )?;
-
-        let store = Self { conn };
-        store.migrate()?;
-        Ok(store)
+        Ok(Self { conn })
     }
 
     /// Open an in-memory database (for testing).
@@ -122,8 +164,16 @@ impl IndexStore {
         result
     }
 
-    /// Identifier of the current content, or `None` if it was never set.
+    /// Identifier of the current content, or `None` if no run ever succeeded.
     pub fn generation(&self) -> Result<Option<String>> {
+        let has_meta: bool = self.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_meta {
+            return Ok(None);
+        }
         Ok(self
             .conn
             .query_row(

@@ -273,11 +273,6 @@ impl SearchEngine {
         self.text_index.commit()
     }
 
-    /// Clear the vectors only.
-    pub fn clear_vectors(&mut self) -> Result<()> {
-        self.vector_store.clear()
-    }
-
     /// Clear all search indexes.
     pub fn clear(&mut self) -> Result<()> {
         self.vector_store.clear()?;

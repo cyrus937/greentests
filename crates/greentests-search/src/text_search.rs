@@ -72,7 +72,8 @@ impl TextIndex {
 
         let reader = index
             .reader_builder()
-            .reload_policy(ReloadPolicy::OnCommitWithDelay)
+            // Watching the directory would start a thread for each opened index
+            .reload_policy(ReloadPolicy::Manual)
             .try_into()
             .map_err(|e| GreenTestsError::internal(format!("Failed to create reader: {e}")))?;
 

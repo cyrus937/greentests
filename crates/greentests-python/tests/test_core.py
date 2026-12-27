@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
+import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -99,6 +103,53 @@ def test_index_from_several_threads(project: Path):
         reports = list(pool.map(lambda _: core.index(project, clean=True), range(4)))
     assert {r.symbols_extracted for r in reports} == {expected}
     assert core.status(project).symbol_count == expected
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_searches_do_not_pile_up_threads(project: Path):
+    before = len(os.listdir("/proc/self/task"))
+    for _ in range(50):
+        core.search(project, "user")
+    assert len(os.listdir("/proc/self/task")) <= before + 5
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX signals and locks")
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_signal_while_waiting_for_another_run(project: Path, interrupt: bool):
+    import fcntl
+
+    lock = open(  # noqa: SIM115 (closed by the timer)
+        project / ".greentests" / "index" / "index.lock", "w"
+    )
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    # Closing the file releases the lock.
+    release = threading.Timer(0.6, lock.close)
+
+    def handler(*_):
+        if interrupt:
+            raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGALRM, handler)
+    signal.setitimer(signal.ITIMER_REAL, 0.2)
+    release.start()
+    try:
+        if interrupt:
+            with pytest.raises(KeyboardInterrupt):
+                core.index(project)
+            assert not lock.closed
+        else:
+            assert core.index(project).files_skipped == 3
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        release.join()
+
+
+def test_missing_path_inside_a_project(project: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(project)
+    with pytest.raises(FileNotFoundError):
+        core.index("typo", clean=True)
+    assert core.status(project).file_count == 3
 
 
 def test_errors(tmp_path: Path, project: Path):

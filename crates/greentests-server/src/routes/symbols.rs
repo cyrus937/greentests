@@ -38,8 +38,7 @@ pub async fn list_symbols(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ListResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let indexer = state.indexer.lock().await;
-    let all = indexer.all_symbols().map_err(|e| {
+    let all = state.all_symbols().map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse::internal(&e.to_string())),
@@ -102,8 +101,7 @@ pub async fn get_symbol(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<Json<SymbolDetailResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let indexer = state.indexer.lock().await;
-    let all = indexer.all_symbols().map_err(|e| {
+    let all = state.all_symbols().map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse::internal(&e.to_string())),

@@ -11,6 +11,7 @@
 pub mod config;
 pub mod error;
 pub mod models;
+pub mod paths;
 pub mod python_env;
 
 pub use config::Config;

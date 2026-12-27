@@ -53,47 +53,7 @@ pub async fn trigger_index(
             current_item: None,
         });
 
-        // Run indexing
-        let result = {
-            let mut indexer = state_clone.indexer.lock().await;
-
-            if clean {
-                indexer.reindex_full()
-            } else {
-                indexer.index_full()
-            }
-        };
-
-        match result {
-            Ok(report) => {
-                // Build search index from symbols
-                let _ = tx.send(JobProgress::Progress {
-                    message: "Building search index...".into(),
-                    percent: Some(80.0),
-                    current_item: None,
-                });
-
-                let _ = tx.send(match update_search_index(&state_clone).await {
-                    Ok(()) => JobProgress::Complete {
-                        message: "Indexing complete".into(),
-                        result: serde_json::json!({
-                            "files_indexed": report.files_indexed,
-                            "symbols_extracted": report.symbols_extracted,
-                            "files_skipped": report.files_skipped,
-                            "files_failed": report.files_failed,
-                        }),
-                    },
-                    Err(e) => JobProgress::Error {
-                        message: format!("Search index not updated: {e}"),
-                    },
-                });
-            }
-            Err(e) => {
-                let _ = tx.send(JobProgress::Error {
-                    message: e.to_string(),
-                });
-            }
-        }
+        let _ = tx.send(run_index(state_clone.clone(), clean).await);
 
         // Cleanup
         state_clone.remove_job(&job_id_clone).await;
@@ -109,13 +69,69 @@ pub async fn trigger_index(
     ))
 }
 
-/// Copy the symbols of the database into the search index.
-async fn update_search_index(state: &AppState) -> greentests_core::Result<()> {
-    let (symbols, generation) = {
-        let indexer = state.indexer.lock().await;
-        let generation = indexer.generation()?.unwrap_or_default();
-        (indexer.all_symbols()?, generation)
-    };
-    let mut search = state.search_engine.write().await;
-    search.rebuild_text(&symbols, &generation)
+/// Index the project and return the final message of the job.
+///
+/// Waits for its turn if the project is already being indexed, by this server
+/// or by the command line.
+async fn run_index(state: Arc<AppState>, clean: bool) -> JobProgress {
+    let result = tokio::task::spawn_blocking(move || state.project.index(clean)).await;
+    match result {
+        Ok(Ok(outcome)) => JobProgress::Complete {
+            message: "Indexing complete".into(),
+            result: serde_json::json!({
+                "files_indexed": outcome.report.files_indexed,
+                "symbols_extracted": outcome.report.symbols_extracted,
+                "files_skipped": outcome.report.files_skipped,
+                "files_failed": outcome.report.files_failed,
+            }),
+        },
+        Ok(Err(error)) => JobProgress::Error {
+            message: error.to_string(),
+        },
+        Err(error) => JobProgress::Error {
+            message: format!("Indexing stopped unexpectedly: {error}"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use greentests_core::Config;
+    use greentests_engine::Project;
+
+    fn state(dir: &std::path::Path) -> Arc<AppState> {
+        std::fs::write(dir.join("a.py"), "def alpha():\n    pass\n").unwrap();
+        Project::init(dir, None, None).unwrap();
+        Arc::new(AppState::new(Config::default(), dir).unwrap())
+    }
+
+    #[tokio::test]
+    async fn command_line_can_index_while_the_server_runs() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let state = state(dir.path());
+        let done = run_index(state.clone(), false).await;
+        assert!(matches!(done, JobProgress::Complete { .. }), "{done:?}");
+
+        std::fs::write(dir.path().join("a.py"), "def beta():\n    pass\n").unwrap();
+        let project = Project::discover(dir.path()).unwrap();
+        project.index(false).unwrap();
+        assert_eq!(state.all_symbols().unwrap()[0].name, "beta");
+
+        let other = tokio::task::spawn_blocking(move || project.index(true));
+        let done = run_index(state.clone(), true).await;
+        assert!(matches!(done, JobProgress::Complete { .. }), "{done:?}");
+        other.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_job_is_reported() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let state = state(dir.path());
+        let vectors = dir.path().join(".greentests/search/vectors");
+        std::fs::create_dir_all(&vectors).unwrap();
+        std::fs::write(vectors.join("vectors.bin"), "x").unwrap();
+        let done = run_index(state, false).await;
+        assert!(matches!(done, JobProgress::Error { .. }), "{done:?}");
+    }
 }

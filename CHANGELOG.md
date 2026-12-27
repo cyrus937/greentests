@@ -58,8 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Indexing is atomic: searches use the old index until the new one is ready,
   and an interrupted `index --clean` no longer leaves an empty index. Two
   `index` runs on the same project wait for each other instead of failing.
-- The REST server reports an error when the search index could not be updated,
-  instead of "Indexing complete".
+- The REST server searches and indexes with the same engine as the command line:
+  same results, the two can index the same project, and a search index that
+  could not be updated is reported instead of "Indexing complete".
+- A path that does not exist is an error. `index typo --clean` erased the index
+  of the project in the current directory.
+- Searches return up to `--limit` results when one file has many matches, and
+  no longer hide symbols that share their name with one in another file.
+- `index --clean` repairs a damaged search index. It also removes the vectors:
+  run `greentests-ai embed` again if you use them.
+- A database error (full disk) while indexing keeps the old index.
+- Searching a project that was never indexed is always an error; it could look
+  like an empty result after `gen-tests` or a failed `index`.
 - Several searches can run at the same time: searching no longer takes the
   write lock of the index.
 - Search filters (`--language`, `--kind`, `--path`) look beyond the best-ranked

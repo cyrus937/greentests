@@ -6,7 +6,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use greentests_core::models::Language;
-use greentests_search::{ranking, SearchQuery};
+use greentests_core::GreenTestsError;
+use greentests_search::SearchQuery;
 use serde::{Deserialize, Serialize};
 
 use super::health::ErrorResponse;
@@ -65,7 +66,6 @@ pub async fn search(
     }
 
     let start = std::time::Instant::now();
-    let engine = state.search_engine.read().await;
 
     // Build query
     let mut query = SearchQuery::new(&req.query)
@@ -95,45 +95,15 @@ pub async fn search(
         }
     }
 
-    // Execute search
-    let mut results = engine.search(&query, None).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&e.to_string())),
-        )
-    })?;
-
-    // Fallback to SQLite if search engine empty
-    if results.is_empty() {
-        drop(engine);
-        let indexer = state.indexer.lock().await;
-        let all = indexer.all_symbols().unwrap_or_default();
-        let q_lower = req.query.to_lowercase();
-
-        results = all
-            .into_iter()
-            .filter(|s| {
-                s.name.to_lowercase().contains(&q_lower)
-                    || s.qualified_name.to_lowercase().contains(&q_lower)
-                    || s.docstring
-                        .as_ref()
-                        .map(|d| d.to_lowercase().contains(&q_lower))
-                        .unwrap_or(false)
-                    || s.source.to_lowercase().contains(&q_lower)
-            })
-            .map(|s| greentests_core::models::SearchResult {
-                symbol: s,
-                score: 0.5,
-                match_source: greentests_core::models::MatchSource::FullText,
-            })
-            .collect();
-    }
-
-    // Post-process
-    ranking::rerank(&mut results);
-    ranking::deduplicate(&mut results);
-    ranking::diversify(&mut results, 5);
-    results.truncate(req.limit);
+    let results = match state.project.search(&query) {
+        Err(GreenTestsError::IndexNotReady) => Vec::new(),
+        result => result.map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse::internal(&e.to_string())),
+            )
+        })?,
+    };
 
     let elapsed = start.elapsed().as_millis() as u64;
     let total = results.len();

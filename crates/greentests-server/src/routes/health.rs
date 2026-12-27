@@ -19,8 +19,7 @@ pub struct HealthResponse {
 
 /// `GET /api/health` — server health check.
 pub async fn health_check(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
-    let indexer = state.indexer.lock().await;
-    let status = indexer.status();
+    let status = state.project.status();
     let index_ready = status.map(|s| s.file_count > 0).unwrap_or(false);
 
     Json(HealthResponse {
@@ -47,17 +46,17 @@ pub struct StatusResponse {
 pub async fn index_status(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<StatusResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let indexer = state.indexer.lock().await;
-    let status = indexer.status().map_err(|e| {
+    let status = state.project.status().map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse::internal(&e.to_string())),
         )
     })?;
 
-    let search = state.search_engine.read().await;
-    let text_count = search.text_doc_count().unwrap_or(0);
-    let vec_count = search.vector_count();
+    let (text_count, vec_count) = state
+        .project
+        .search_index_size()
+        .map_or((0, 0), |size| (size.documents, size.vectors));
 
     Ok(Json(StatusResponse {
         file_count: status.file_count,

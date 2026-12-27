@@ -12,7 +12,7 @@ use greentests_core::models::{self, Language, MatchSource, SymbolKind, Visibilit
 use greentests_core::GreenTestsError as EngineError;
 use greentests_engine::{parse_language, Project, SymbolFilter};
 use greentests_search::SearchQuery;
-use pyo3::exceptions::{PyException, PyValueError};
+use pyo3::exceptions::{PyException, PyFileNotFoundError, PyValueError};
 use pyo3::prelude::*;
 
 const MAX_LIMIT: usize = 1000;
@@ -51,6 +51,7 @@ fn to_py_err(error: EngineError) -> PyErr {
         EngineError::ConfigInvalid { .. } | EngineError::ConfigParse { .. } => {
             ConfigError::new_err(message)
         }
+        EngineError::FileNotFound { .. } => PyFileNotFoundError::new_err(message),
         EngineError::IndexNotReady => IndexNotReadyError::new_err(message),
         EngineError::EmptyQuery | EngineError::UnsupportedLanguage { .. } => {
             PyValueError::new_err(message)
@@ -194,10 +195,19 @@ fn init(
 #[pyfunction]
 #[pyo3(signature = (path, *, clean=false))]
 fn index(py: Python<'_>, path: PathBuf, clean: bool) -> PyResult<IndexReport> {
-    let report = py
-        .detach(|| Project::discover(&path)?.index(clean))
-        .map_err(to_py_err)?
-        .report;
+    // Run the Python signal handlers while waiting for another run, so that
+    // Ctrl+C works.
+    let mut raised = None;
+    let result = py.detach(|| {
+        Project::discover(&path)?.index_unless(clean, || {
+            raised = Python::attach(|py| py.check_signals()).err();
+            raised.is_some()
+        })
+    });
+    if let Some(exception) = raised {
+        return Err(exception);
+    }
+    let report = result.map_err(to_py_err)?.report;
     Ok(IndexReport {
         files_indexed: report.files_indexed,
         files_skipped: report.files_skipped,

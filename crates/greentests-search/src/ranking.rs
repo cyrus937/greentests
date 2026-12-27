@@ -68,12 +68,15 @@ pub fn rerank(results: &mut [SearchResult]) {
 
 /// Deduplicate results that represent the same logical symbol.
 ///
-/// This handles cases where both a method and its containing class
-/// are returned, or when the same function appears from both
-/// text and vector search with slightly different metadata.
+/// This handles cases where the same function appears from both text and
+/// vector search with slightly different metadata. Symbols that share a name
+/// in different files are all kept.
 pub fn deduplicate(results: &mut Vec<SearchResult>) {
-    let mut seen_names = std::collections::HashSet::new();
-    results.retain(|r| seen_names.insert(r.symbol.qualified_name.clone()));
+    let mut seen = std::collections::HashSet::new();
+    results.retain(|r| {
+        let symbol = &r.symbol;
+        seen.insert((symbol.file_path.clone(), symbol.qualified_name.clone()))
+    });
 }
 
 /// Apply a diversity filter to avoid showing too many results
