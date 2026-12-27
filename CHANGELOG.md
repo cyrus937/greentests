@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commands that generate tests, not by `index`, `search` or `status`.
 - The REST generate route forwards `llm.provider`.
 - CI lints and tests the frozen server crate and runs a release build.
+- `gen-tests` exits with a non-zero code when generation fails for at least
+  one symbol or stops early (missing credentials, Python not found), so
+  scripts and CI notice it.
 
 ## [0.1.0] — 2025-01-15
 

@@ -147,6 +147,8 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
     // Invoke the Python AI layer for each symbol
     let mut generated = 0;
     let mut failed = 0;
+    // Set when a problem that affects every symbol stops the run early.
+    let mut fatal: Option<&str> = None;
 
     for sym in &symbols {
         let target_arg = &sym.qualified_name;
@@ -259,6 +261,7 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
                             remaining
                         );
                     }
+                    fatal = Some("configuration error");
                     break;
                 } else {
                     failed += 1;
@@ -278,6 +281,7 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
                         "✗".red(),
                         "pip install -e '.[dev]'".cyan()
                     );
+                    fatal = Some("Python not found");
                     break;
                 }
                 println!("    {} Error: {}", "✗".red(), e);
@@ -307,6 +311,17 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
         );
     }
     println!();
+
+    // Failures must reach scripts and CI through the exit code.
+    if let Some(reason) = fatal {
+        anyhow::bail!("test generation stopped: {reason}");
+    }
+    if failed > 0 {
+        anyhow::bail!(
+            "test generation failed for {failed} of {} symbol(s)",
+            symbols.len()
+        );
+    }
 
     Ok(())
 }

@@ -11,9 +11,10 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 
 from testforge_ai.embeddings.provider import EmbeddingProvider, EmbeddingResult
 
@@ -115,17 +116,17 @@ class EmbeddingCache:
         key = hashlib.sha256(text.encode("utf-8")).hexdigest()
         return self._cache_dir / f"{key}.npy"
 
-    def _get_cached(self, text: str) -> np.ndarray | None:
+    def _get_cached(self, text: str) -> npt.NDArray[Any] | None:
         path = self._cache_path(text)
         if path.exists():
             try:
-                return cast(np.ndarray, np.load(path))
+                return cast(npt.NDArray[Any], np.load(path))
             except Exception:
                 logger.warning("Corrupt cache entry %s, removing", path.name)
                 path.unlink(missing_ok=True)
         return None
 
-    def _put_cached(self, text: str, vector: np.ndarray) -> None:
+    def _put_cached(self, text: str, vector: npt.NDArray[Any]) -> None:
         path = self._cache_path(text)
         try:
             np.save(path, vector)
