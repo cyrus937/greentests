@@ -5,6 +5,7 @@
 //! The CLI and the Python bindings both go through [`Project`], so that they
 //! index, filter and rank in exactly the same way.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use greentests_core::config::CONFIG_DIR;
@@ -96,34 +97,36 @@ impl Project {
 
     /// Index the project: parse changed files, then update the search index.
     ///
-    /// With `clean`, the existing index is dropped first.
+    /// With `clean`, every file is parsed again. Searches can run meanwhile and
+    /// use the old index; another `index` waits for this one to finish.
     pub fn index(&self, clean: bool) -> Result<IndexOutcome> {
+        let _lock = self.lock_for_indexing()?;
         let mut indexer = self.indexer()?;
-        if clean {
-            indexer.clear()?;
-        }
-        let report = indexer.index_full()?;
+        let report = if clean {
+            indexer.reindex_full()?
+        } else {
+            indexer.index_full()?
+        };
 
-        let changed = report.files_indexed > report.files_skipped;
-        let is_new = !self.has_search_index();
         let mut engine = SearchEngine::open(&self.search_dir(), &self.config)?;
-        let symbols = indexer.all_symbols()?;
+        if clean {
+            engine.clear_vectors()?;
+        }
 
-        let search_index =
-            if clean || changed || is_new || engine.text_doc_count()? != symbols.len() {
-                if clean {
-                    engine.clear()?;
-                }
-                // Symbols get new identifiers when their file is parsed again, so
-                // adding them would leave the old versions searchable.
-                engine.rebuild_text(&symbols)?;
-                Some(SearchIndexSize {
-                    documents: engine.text_doc_count()?,
-                    vectors: engine.vector_count(),
-                })
-            } else {
-                None
-            };
+        // The search index is out of date when files changed in this run, but
+        // also when an earlier run stopped before updating it.
+        let generation = indexer.generation()?.unwrap_or_default();
+        let search_index = if engine.text_generation()?.as_deref() == Some(&*generation) {
+            None
+        } else {
+            // Symbols get new identifiers when their file is parsed again, so
+            // adding them would leave the old versions searchable.
+            engine.rebuild_text(&indexer.all_symbols()?, &generation)?;
+            Some(SearchIndexSize {
+                documents: engine.text_doc_count()?,
+                vectors: engine.vector_count(),
+            })
+        };
 
         Ok(IndexOutcome {
             report,
@@ -226,6 +229,16 @@ impl Project {
             .collect();
         rank(&mut results, &query.query);
         Ok(results)
+    }
+
+    /// Wait until no other thread or process indexes this project. The lock is
+    /// released when the returned file is closed, even if the process dies.
+    fn lock_for_indexing(&self) -> Result<File> {
+        let path = self.root.join(CONFIG_DIR).join("index").join("index.lock");
+        std::fs::create_dir_all(path.parent().expect("path has a parent"))?;
+        let file = File::create(path)?;
+        fs4::FileExt::lock_exclusive(&file)?;
+        Ok(file)
     }
 
     fn indexer(&self) -> Result<Indexer> {
@@ -346,6 +359,80 @@ mod tests {
         project.index(false).unwrap();
         assert!(project.index(false).unwrap().search_index.is_none());
         assert!(project.index(true).unwrap().search_index.is_some());
+    }
+
+    #[test]
+    fn search_index_catches_up_when_only_the_database_changed() {
+        let (dir, project) = project(&[("a.py", "def alpha():\n    pass\n")]);
+        project.index(false).unwrap();
+
+        // Same number of symbols, and the search index is not updated.
+        std::fs::write(dir.path().join("a.py"), "def beta():\n    pass\n").unwrap();
+        project.indexer().unwrap().index_full().unwrap();
+
+        assert!(project.index(false).unwrap().search_index.is_some());
+        assert!(project
+            .search(&SearchQuery::new("alpha"))
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            names(&project.search(&SearchQuery::new("beta")).unwrap()),
+            ["beta"]
+        );
+        assert!(project.index(false).unwrap().search_index.is_none());
+    }
+
+    #[test]
+    fn simultaneous_index_runs_wait_for_each_other() {
+        let files: Vec<_> = (0..30)
+            .map(|i| (format!("m{i}.py"), format!("def f{i}():\n    pass\n")))
+            .collect();
+        let files: Vec<_> = files
+            .iter()
+            .map(|(p, s)| (p.as_str(), s.as_str()))
+            .collect();
+        let (_dir, project) = project(&files);
+        std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..4)
+                .map(|i| {
+                    scope.spawn({
+                        let project = &project;
+                        move || project.index(i % 2 == 0)
+                    })
+                })
+                .collect();
+            for run in runs {
+                assert_eq!(run.join().unwrap().unwrap().report.files_failed, 0);
+            }
+        });
+        assert_eq!(project.status().unwrap().symbol_count, 30);
+        assert_eq!(project.symbols(&SymbolFilter::default()).unwrap().len(), 30);
+    }
+
+    #[test]
+    fn old_index_stays_readable_during_a_clean_run() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (_dir, project) = project(&[("auth.py", AUTH), ("b.py", "def other():\n    pass\n")]);
+        project.index(false).unwrap();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let reader = scope.spawn(|| {
+                let mut incomplete = 0;
+                while !done.load(Ordering::Relaxed) {
+                    let count = project.symbols(&SymbolFilter::default()).unwrap().len();
+                    let engine = SearchEngine::open(&project.search_dir(), &project.config);
+                    if count != 4 || engine.unwrap().text_doc_count().unwrap() != 4 {
+                        incomplete += 1;
+                    }
+                }
+                incomplete
+            });
+            let runs: Vec<_> = (0..20).map(|_| project.index(true)).collect();
+            done.store(true, Ordering::Relaxed);
+            assert!(runs.iter().all(|run| run.is_ok()));
+            assert_eq!(reader.join().unwrap(), 0);
+        });
     }
 
     #[test]

@@ -780,6 +780,7 @@ name = "greentests-engine"
 version = "0.1.0"
 dependencies = [
  "dunce",
+ "fs4",
  "greentests-core",
  "greentests-indexer",
  "greentests-search",

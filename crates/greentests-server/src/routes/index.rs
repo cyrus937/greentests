@@ -58,15 +58,10 @@ pub async fn trigger_index(
             let mut indexer = state_clone.indexer.lock().await;
 
             if clean {
-                let _ = indexer.clear();
-                let _ = tx.send(JobProgress::Progress {
-                    message: "Cleared existing index".into(),
-                    percent: Some(5.0),
-                    current_item: None,
-                });
+                indexer.reindex_full()
+            } else {
+                indexer.index_full()
             }
-
-            indexer.index_full()
         };
 
         match result {
@@ -78,25 +73,19 @@ pub async fn trigger_index(
                     current_item: None,
                 });
 
-                let symbols = {
-                    let indexer = state_clone.indexer.lock().await;
-                    indexer.all_symbols().ok()
-                };
-                if let Some(symbols) = symbols {
-                    let mut search = state_clone.search_engine.write().await;
-                    let no_embeddings: Vec<Option<Vec<f32>>> = vec![None; symbols.len()];
-                    let _ = search.index_symbols(&symbols, &no_embeddings);
-                    let _ = search.commit();
-                }
-
-                let _ = tx.send(JobProgress::Complete {
-                    message: "Indexing complete".into(),
-                    result: serde_json::json!({
-                        "files_indexed": report.files_indexed,
-                        "symbols_extracted": report.symbols_extracted,
-                        "files_skipped": report.files_skipped,
-                        "files_failed": report.files_failed,
-                    }),
+                let _ = tx.send(match update_search_index(&state_clone).await {
+                    Ok(()) => JobProgress::Complete {
+                        message: "Indexing complete".into(),
+                        result: serde_json::json!({
+                            "files_indexed": report.files_indexed,
+                            "symbols_extracted": report.symbols_extracted,
+                            "files_skipped": report.files_skipped,
+                            "files_failed": report.files_failed,
+                        }),
+                    },
+                    Err(e) => JobProgress::Error {
+                        message: format!("Search index not updated: {e}"),
+                    },
                 });
             }
             Err(e) => {
@@ -118,4 +107,15 @@ pub async fn trigger_index(
             progress_ws: ws_url,
         }),
     ))
+}
+
+/// Copy the symbols of the database into the search index.
+async fn update_search_index(state: &AppState) -> greentests_core::Result<()> {
+    let (symbols, generation) = {
+        let indexer = state.indexer.lock().await;
+        let generation = indexer.generation()?.unwrap_or_default();
+        (indexer.all_symbols()?, generation)
+    };
+    let mut search = state.search_engine.write().await;
+    search.rebuild_text(&symbols, &generation)
 }

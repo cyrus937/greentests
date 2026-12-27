@@ -151,15 +151,37 @@ impl TextIndex {
     /// Replace the whole content of the index with `symbols`.
     ///
     /// Everything is committed at once: searches see either the old content
-    /// or the new one.
-    pub fn rebuild(&mut self, symbols: &[Symbol]) -> Result<()> {
+    /// or the new one. `generation` identifies this content, see
+    /// [`generation()`](Self::generation).
+    pub fn rebuild(&mut self, symbols: &[Symbol], generation: &str) -> Result<()> {
         self.writer()?
             .delete_all_documents()
             .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
         for symbol in symbols {
             self.add_symbol(symbol)?;
         }
-        self.commit()
+
+        let commit_error = |e| GreenTestsError::internal(format!("Commit failed: {e}"));
+        let mut commit = self.writer()?.prepare_commit().map_err(commit_error)?;
+        commit.set_payload(generation);
+        commit.commit().map_err(commit_error)?;
+        self.reload()
+    }
+
+    /// The identifier given to the last [`rebuild()`](Self::rebuild), or `None`
+    /// if the content was changed in another way since.
+    pub fn generation(&self) -> Result<Option<String>> {
+        let metas = self
+            .index
+            .load_metas()
+            .map_err(|e| GreenTestsError::internal(format!("Failed to read text index: {e}")))?;
+        Ok(metas.payload)
+    }
+
+    fn reload(&self) -> Result<()> {
+        self.reader
+            .reload()
+            .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))
     }
 
     /// Add a symbol to the text index.
@@ -206,9 +228,7 @@ impl TextIndex {
             writer
                 .commit()
                 .map_err(|e| GreenTestsError::internal(format!("Commit failed: {e}")))?;
-            self.reader
-                .reload()
-                .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))?;
+            self.reload()?;
         }
         Ok(())
     }
@@ -301,7 +321,10 @@ impl TextIndex {
 
     /// Clear the entire text index.
     pub fn clear(&mut self) -> Result<()> {
-        self.rebuild(&[])
+        self.writer()?
+            .delete_all_documents()
+            .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
+        self.commit()
     }
 }
 

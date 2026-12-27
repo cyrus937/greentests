@@ -78,6 +78,11 @@ impl IndexStore {
                 embedding       BLOB
             );
 
+            CREATE TABLE IF NOT EXISTS meta (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
             CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
             CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind);
@@ -86,6 +91,55 @@ impl IndexStore {
         )?;
 
         debug!("Database schema up to date");
+        Ok(())
+    }
+
+    // ── Transactions ─────────────────────────────────────────────────
+
+    /// Start a write transaction: readers keep seeing the previous content
+    /// until [`commit()`](Self::commit).
+    pub fn begin(&self) -> Result<()> {
+        Ok(self.conn.execute_batch("BEGIN IMMEDIATE")?)
+    }
+
+    pub fn commit(&self) -> Result<()> {
+        Ok(self.conn.execute_batch("COMMIT")?)
+    }
+
+    pub fn rollback(&self) -> Result<()> {
+        Ok(self.conn.execute_batch("ROLLBACK")?)
+    }
+
+    /// Run `write` so that it is stored entirely or not at all, without ending
+    /// the current transaction.
+    pub fn atomically(&self, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.conn.execute_batch("SAVEPOINT atomically")?;
+        let result = write();
+        if result.is_err() {
+            self.conn.execute_batch("ROLLBACK TO atomically")?;
+        }
+        self.conn.execute_batch("RELEASE atomically")?;
+        result
+    }
+
+    /// Identifier of the current content, or `None` if it was never set.
+    pub fn generation(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'generation'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Give the content a new identifier. Call it whenever the content changes.
+    pub fn renew_generation(&self) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('generation', ?1)",
+            params![uuid::Uuid::new_v4().to_string()],
+        )?;
         Ok(())
     }
 

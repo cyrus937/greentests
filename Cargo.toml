@@ -83,6 +83,9 @@ tabled = "0.16"
 # Canonical paths without the `\\?\` prefix on Windows
 dunce = "1"
 
+# File locks (std has them only since Rust 1.89)
+fs4 = "0.8"
+
 # Python bridge
 # abi3: one wheel per platform works on every Python >= 3.10
 pyo3 = { version = "0.30", features = ["abi3-py310", "chrono"] }

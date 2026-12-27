@@ -75,7 +75,37 @@ impl Indexer {
     ///
     /// Walks all source files, parses them, extracts symbols, and stores
     /// them in the database. Uses content hashing to skip unchanged files.
+    ///
+    /// Everything is committed at once: readers see either the old content or
+    /// the new one, and a failed run changes nothing.
     pub fn index_full(&mut self) -> Result<IndexReport> {
+        self.run(false)
+    }
+
+    /// Like [`index_full()`](Self::index_full), but forget the existing
+    /// content and parse every file again.
+    pub fn reindex_full(&mut self) -> Result<IndexReport> {
+        self.run(true)
+    }
+
+    fn run(&mut self, clean: bool) -> Result<IndexReport> {
+        self.store.begin()?;
+        let result = self.index_files(clean).and_then(|report| {
+            self.store.commit()?;
+            Ok(report)
+        });
+        if result.is_err() {
+            // Fails when SQLite already rolled back; the first error matters.
+            let _ = self.store.rollback();
+        }
+        result
+    }
+
+    fn index_files(&mut self, clean: bool) -> Result<IndexReport> {
+        if clean {
+            self.store.clear()?;
+        }
+
         let walker = FileWalker::new(&self.config, &self.project_root);
         let files = walker.collect_files()?;
 
@@ -108,6 +138,11 @@ impl Indexer {
             }
         }
 
+        let changed = report.files_indexed > report.files_skipped;
+        if clean || changed || self.store.generation()?.is_none() {
+            self.store.renew_generation()?;
+        }
+
         info!(
             files = report.files_indexed,
             symbols = report.symbols_extracted,
@@ -123,7 +158,7 @@ impl Indexer {
     ///
     /// If the file hasn't changed since the last index (same content hash),
     /// it is skipped and `FileReport::was_skipped` is set to `true`.
-    pub fn index_file(&mut self, path: &Path) -> Result<FileReport> {
+    fn index_file(&mut self, path: &Path) -> Result<FileReport> {
         let abs_path = if path.is_relative() {
             self.project_root.join(path)
         } else {
@@ -186,8 +221,10 @@ impl Indexer {
             indexed_at: chrono::Utc::now(),
         };
 
-        self.store.upsert_file(&indexed_file)?;
-        self.store.upsert_symbols(&symbols)?;
+        self.store.atomically(|| {
+            self.store.upsert_file(&indexed_file)?;
+            self.store.upsert_symbols(&symbols)
+        })?;
 
         Ok(FileReport {
             symbol_count,
@@ -205,17 +242,18 @@ impl Indexer {
         self.store.status()
     }
 
-    /// Clear the entire index.
-    pub fn clear(&self) -> Result<()> {
-        self.store.clear()
+    /// Identifier of the index content: it changes whenever the content does.
+    /// `None` until the first run.
+    pub fn generation(&self) -> Result<Option<String>> {
+        self.store.generation()
     }
 }
 
 /// Result of indexing a single file.
 #[derive(Debug, Default)]
-pub struct FileReport {
-    pub symbol_count: usize,
-    pub was_skipped: bool,
+struct FileReport {
+    symbol_count: usize,
+    was_skipped: bool,
 }
 
 /// Result of a full indexing run.

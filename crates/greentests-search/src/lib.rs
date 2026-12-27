@@ -193,9 +193,17 @@ impl SearchEngine {
         Ok(())
     }
 
-    /// Replace the full-text index with `symbols`. Vectors are left untouched.
-    pub fn rebuild_text(&mut self, symbols: &[Symbol]) -> Result<()> {
-        self.text_index.rebuild(symbols)
+    /// Replace the full-text index with `symbols`, in a single commit.
+    /// Vectors are left untouched.
+    ///
+    /// `generation` identifies the content `symbols` come from.
+    pub fn rebuild_text(&mut self, symbols: &[Symbol], generation: &str) -> Result<()> {
+        self.text_index.rebuild(symbols, generation)
+    }
+
+    /// Generation given to the last [`rebuild_text()`](Self::rebuild_text).
+    pub fn text_generation(&self) -> Result<Option<String>> {
+        self.text_index.generation()
     }
 
     /// Perform a hybrid search combining semantic and full-text results.
@@ -263,6 +271,11 @@ impl SearchEngine {
     /// Commit any pending writes to the text index.
     pub fn commit(&mut self) -> Result<()> {
         self.text_index.commit()
+    }
+
+    /// Clear the vectors only.
+    pub fn clear_vectors(&mut self) -> Result<()> {
+        self.vector_store.clear()
     }
 
     /// Clear all search indexes.

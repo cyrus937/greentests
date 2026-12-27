@@ -93,6 +93,14 @@ def test_searches_from_several_threads(project: Path):
     assert len(set(counts)) == 1 and counts[0] > 0
 
 
+def test_index_from_several_threads(project: Path):
+    expected = core.status(project).symbol_count
+    with ThreadPoolExecutor(4) as pool:
+        reports = list(pool.map(lambda _: core.index(project, clean=True), range(4)))
+    assert {r.symbols_extracted for r in reports} == {expected}
+    assert core.status(project).symbol_count == expected
+
+
 def test_errors(tmp_path: Path, project: Path):
     with pytest.raises(FileNotFoundError):
         core.init(tmp_path / "missing")

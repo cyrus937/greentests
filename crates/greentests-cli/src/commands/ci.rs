@@ -17,8 +17,7 @@ use std::time::Instant;
 use clap::Args;
 use colored::Colorize;
 use greentests_core::models::SymbolKind;
-use greentests_core::Config;
-use greentests_indexer::Indexer;
+use greentests_engine::{Project, SymbolFilter};
 
 #[derive(Args)]
 pub struct CiArgs {
@@ -90,16 +89,15 @@ struct FileCoverage {
 
 pub fn run(args: CiArgs) -> anyhow::Result<()> {
     let start = Instant::now();
-    let (config, project_root) = Config::discover(&args.path)?;
-    let mut indexer = Indexer::new(config, &project_root)?;
+    let project = Project::discover(&args.path)?;
 
     // Step 1: Index
     if args.format == "pretty" {
         println!("  {} Indexing project...", "→".blue());
     }
 
-    let _index_report = indexer.index_full()?;
-    let all_symbols = indexer.all_symbols()?;
+    project.index(false)?;
+    let all_symbols = project.symbols(&SymbolFilter::default())?;
 
     // Step 2: Identify testable functions
     let testable: Vec<_> = all_symbols
@@ -201,7 +199,8 @@ pub fn run(args: CiArgs) -> anyhow::Result<()> {
         .collect();
 
     let report = CiReport {
-        project: project_root
+        project: project
+            .root()
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()

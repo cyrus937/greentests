@@ -133,7 +133,11 @@ def init(
     """
 
 def index(path: str | PathLike[str], *, clean: bool = False) -> IndexReport:
-    """Index new and changed files, or everything again with `clean`."""
+    """Index new and changed files, or everything again with `clean`.
+
+    Searches can run meanwhile and use the old index. If the project is already
+    being indexed, wait for that run to finish first.
+    """
 
 def search(
     path: str | PathLike[str],

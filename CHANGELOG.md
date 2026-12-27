@@ -52,12 +52,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Re-indexing a changed file no longer leaves its old symbols in the search
   index.
+- `greentests ci` updates the search index too, and `greentests index` rebuilds
+  it whenever it does not match the symbol database, e.g. after an interrupted
+  run. Deleted code could stay searchable until `index --clean`.
+- Indexing is atomic: searches use the old index until the new one is ready,
+  and an interrupted `index --clean` no longer leaves an empty index. Two
+  `index` runs on the same project wait for each other instead of failing.
+- The REST server reports an error when the search index could not be updated,
+  instead of "Indexing complete".
 - Several searches can run at the same time: searching no longer takes the
   write lock of the index.
 - Search filters (`--language`, `--kind`, `--path`) look beyond the best-ranked
   results instead of missing matches ranked lower.
 - On Windows, indexed paths use `/`, so path filters behave as on other
-  platforms, and project paths no longer start with `\\?\`.
+  platforms, and project paths no longer start with `\\?\`. Run
+  `greentests index --clean` once on an existing Windows index, otherwise files
+  in subfolders are listed twice.
 - The docs no longer list `TESTFORGE_LOG`, which was never read; use `RUST_LOG`.
 - Clone and install URLs point to the project's actual GitHub repository.
 - Search queries containing query-syntax characters (`login(`, `a:b`, `"`)
