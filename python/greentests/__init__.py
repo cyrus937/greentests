@@ -1,6 +1,6 @@
 """
 GreenTests AI Layer
-==================
+===================
 
 Provides embedding generation, LLM-powered test generation, and the
 Python ↔ Rust bridge for the GreenTests code intelligence engine.

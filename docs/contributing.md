@@ -53,10 +53,10 @@ mypy python/greentests/ --ignore-missing-imports
 ```
 greentests/
 ├── crates/                       # Rust workspace
-│   ├── greentests-core/           # Shared types, config, errors
-│   ├── greentests-indexer/        # Parsing, symbol extraction, storage
-│   └── greentests-cli/            # Command-line interface
-├── python/greentests/          # Python AI layer
+│   ├── greentests-core/          # Shared types, config, errors
+│   ├── greentests-indexer/       # Parsing, symbol extraction, storage
+│   └── greentests-cli/           # Command-line interface
+├── python/greentests/            # Python AI layer
 │   ├── embeddings/               # Embedding providers
 │   ├── generator/                # Test generation engine
 │   └── analysis/                 # Code analysis utilities

@@ -242,7 +242,7 @@ All persistent data lives under `.greentests/` in the project root:
 .greentests/
 ├── config.toml          # User configuration
 ├── index/
-│   └── greentests.db     # SQLite database (files + symbols)
+│   └── greentests.db    # SQLite database (files + symbols)
 └── cache/
     └── embeddings/      # Cached embedding vectors (.npy files)
 ```

@@ -32,7 +32,7 @@
 > | `ci` coverage report | Experimental: name-based heuristic, not real coverage |
 > | REST server, VS Code extension | **Frozen** until the CLI is solid |
 >
-> The project will also be **renamed** before its first PyPI release (the `greentests` name is already taken on PyPI).
+> GreenTests was previously named **TestForge**. It is not published on PyPI yet: install it from source (see [Quickstart](#quickstart)). The GitHub repository still uses the old name.
 
 ## Why GreenTests?
 
@@ -194,11 +194,11 @@ greentests/
 ├── pyproject.toml              # Python package (maturin)
 │
 ├── crates/
-│   ├── greentests-core/         # Shared types, config, errors
-│   ├── greentests-indexer/      # AST parsing, symbol extraction, graph
-│   ├── greentests-python/       # PyO3 bridge (compiles to greentests_rust)
-│   ├── greentests-cli/          # CLI interface
-│   └── greentests-server/       # REST API (frozen, build with --features server)
+│   ├── greentests-core/        # Shared types, config, errors
+│   ├── greentests-indexer/     # AST parsing, symbol extraction, graph
+│   ├── greentests-python/      # PyO3 bridge (compiles to greentests_rust)
+│   ├── greentests-cli/         # CLI interface
+│   └── greentests-server/      # REST API (frozen, build with --features server)
 │
 ├── python/
 │   └── greentests/
@@ -328,16 +328,16 @@ The server is not part of the default build. Build it with `cargo build -p green
 from greentests import GreenTests
 
 # Initialize and index
-forge = GreenTests("/path/to/project")
-forge.index()
+gt = GreenTests("/path/to/project")
+gt.index()
 
 # Semantic search
-results = forge.search("payment processing")
+results = gt.search("payment processing")
 for r in results:
     print(f"  {r.symbol.name} in {r.symbol.file_path} (score: {r.score:.2f})")
 
 # Generate tests
-tests = forge.generate_tests("src/payments/stripe.py")
+tests = gt.generate_tests("src/payments/stripe.py")
 print(tests.code)
 tests.save()  # writes to tests/generated/
 ```
