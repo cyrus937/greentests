@@ -1,5 +1,5 @@
 /**
- * Search results tree view in the TestForge sidebar.
+ * Search results tree view in the GreenTests sidebar.
  *
  * Displays the last search results with icons for symbol kind,
  * match source badges, and click-to-navigate.
@@ -41,7 +41,7 @@ export class SearchResultsProvider implements vscode.TreeDataProvider<SearchResu
             return [
                 new SearchResultItem(
                     'No search results',
-                    'Run "TestForge: Search" from the command palette',
+                    'Run "GreenTests: Search" from the command palette',
                     vscode.TreeItemCollapsibleState.None
                 ),
             ];

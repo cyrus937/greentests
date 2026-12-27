@@ -731,6 +731,125 @@ dependencies = [
 ]
 
 [[package]]
+name = "greentests-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "colored",
+ "greentests-core",
+ "greentests-indexer",
+ "greentests-search",
+ "greentests-server",
+ "indicatif",
+ "serde",
+ "serde_json",
+ "tabled",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "greentests-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "toml",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "greentests-indexer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "greentests-core",
+ "ignore",
+ "notify",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-java",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+ "uuid",
+ "walkdir",
+]
+
+[[package]]
+name = "greentests-python"
+version = "0.1.0"
+dependencies = [
+ "greentests-core",
+ "greentests-indexer",
+ "pyo3",
+ "pyo3-build-config",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "greentests-search"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "greentests-core",
+ "ordered-float",
+ "parking_lot",
+ "rand",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tantivy",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "greentests-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "greentests-core",
+ "greentests-indexer",
+ "greentests-search",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2534,125 +2653,6 @@ dependencies = [
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "testforge-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "colored",
- "indicatif",
- "serde",
- "serde_json",
- "tabled",
- "testforge-core",
- "testforge-indexer",
- "testforge-search",
- "testforge-server",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "testforge-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "toml",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "testforge-indexer"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "ignore",
- "notify",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "testforge-core",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "tree-sitter",
- "tree-sitter-go",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-python",
- "tree-sitter-rust",
- "tree-sitter-typescript",
- "uuid",
- "walkdir",
-]
-
-[[package]]
-name = "testforge-python"
-version = "0.1.0"
-dependencies = [
- "pyo3",
- "pyo3-build-config",
- "serde",
- "serde_json",
- "testforge-core",
- "testforge-indexer",
-]
-
-[[package]]
-name = "testforge-search"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "ordered-float",
- "parking_lot",
- "rand",
- "rayon",
- "rusqlite",
- "serde",
- "serde_json",
- "tantivy",
- "tempfile",
- "testforge-core",
- "thiserror 2.0.18",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "testforge-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "reqwest",
- "serde",
- "serde_json",
- "testforge-core",
- "testforge-indexer",
- "testforge-search",
- "thiserror 2.0.18",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "uuid",
 ]
 
 [[package]]

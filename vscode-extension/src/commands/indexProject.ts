@@ -25,7 +25,7 @@ export class IndexProjectCommand {
             await vscode.window.withProgress(
                 {
                     location: vscode.ProgressLocation.Notification,
-                    title: 'TestForge: Indexing project...',
+                    title: 'GreenTests: Indexing project...',
                     cancellable: false,
                 },
                 async (progress) => {
@@ -62,11 +62,11 @@ export class IndexProjectCommand {
 
             const status = await this.client.getStatus();
             vscode.window.showInformationMessage(
-                `TestForge: Indexed ${status.file_count} files, ${status.symbol_count} symbols`
+                `GreenTests: Indexed ${status.file_count} files, ${status.symbol_count} symbols`
             );
         } catch (err: any) {
             vscode.window.showErrorMessage(
-                `TestForge: Indexing failed — ${err.message}. Is the server running?`
+                `GreenTests: Indexing failed — ${err.message}. Is the server running?`
             );
         }
     }

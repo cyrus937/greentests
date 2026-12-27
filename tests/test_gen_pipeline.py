@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from testforge_ai.bridge import SymbolInfo
-from testforge_ai.generator.post_process import PostProcessor, ProcessedTest
-from testforge_ai.generator.prompts.mock_builder import (
+from greentests.bridge import SymbolInfo
+from greentests.generator.post_process import PostProcessor, ProcessedTest
+from greentests.generator.prompts.mock_builder import (
     build_mock_prompt,
     _suggest_strategy,
 )
-from testforge_ai.generator.prompts.integration import build_integration_prompt
+from greentests.generator.prompts.integration import build_integration_prompt
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -203,7 +203,7 @@ class TestPostProcessorHeader:
             make_symbol(qualified_name="MyClass.method"),
         )
         assert "Auto-generated tests for MyClass.method" in result.source
-        assert "TestForge" in result.source
+        assert "GreenTests" in result.source
 
     def test_javascript_header(self):
         proc = PostProcessor(language="javascript", framework="jest")
@@ -212,7 +212,7 @@ class TestPostProcessorHeader:
             make_symbol(language="javascript"),
         )
         assert "/**" in result.source
-        assert "TestForge" in result.source
+        assert "GreenTests" in result.source
 
 
 class TestPostProcessorFilename:
@@ -361,7 +361,7 @@ class TestCliGenPipeline:
     """Tests for the generation CLI using the mock provider."""
 
     def test_mock_provider_generates_python_tests(self):
-        from testforge_ai.cli_gen import _mock_response
+        from greentests.cli_gen import _mock_response
 
         prompt = "## Target: `UserService.create_user`\npytest"
         result = _mock_response(prompt)
@@ -369,14 +369,14 @@ class TestCliGenPipeline:
         assert "class" in result or "def test_" in result
 
     def test_mock_response_includes_target_name(self):
-        from testforge_ai.cli_gen import _mock_response
+        from greentests.cli_gen import _mock_response
 
         prompt = "## Target: `AuthHandler.validate_token`\npytest"
         result = _mock_response(prompt)
         assert "AuthHandler" in result or "validate_token" in result
 
     def test_mock_provider_detects_jest(self):
-        from testforge_ai.cli_gen import _mock_response
+        from greentests.cli_gen import _mock_response
 
         prompt = "## Target: `fetchData`\njest framework"
         result = _mock_response(prompt)
@@ -388,7 +388,7 @@ class TestEndToEndPostProcessing:
     """End-to-end tests combining mock generation with post-processing."""
 
     def test_full_pipeline_python(self):
-        from testforge_ai.cli_gen import _mock_response
+        from greentests.cli_gen import _mock_response
 
         target = make_symbol(
             name="create_user",
@@ -405,7 +405,7 @@ class TestEndToEndPostProcessing:
         result = proc.process(raw, target)
 
         assert result.test_count >= 1
-        assert "TestForge" in result.source  # header present
+        assert "GreenTests" in result.source  # header present
         assert result.syntax_valid
 
     def test_output_filename_matches_target(self):

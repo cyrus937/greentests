@@ -1,5 +1,5 @@
 /**
- * Status bar item showing TestForge index status.
+ * Status bar item showing GreenTests index status.
  *
  * Displays symbol count, server connectivity, and provides
  * a click action to show full status details.
@@ -19,7 +19,7 @@ export class StatusBarProvider implements vscode.Disposable {
             vscode.StatusBarAlignment.Left,
             50
         );
-        this.item.command = 'testforge.showStatus';
+        this.item.command = 'greentests.showStatus';
         this.item.show();
 
         // Refresh every 30 seconds
@@ -34,7 +34,7 @@ export class StatusBarProvider implements vscode.Disposable {
             const status = await this.client.getStatus();
             this.item.text = `$(beaker) TF: ${status.symbol_count} symbols`;
             this.item.tooltip = [
-                `TestForge — Connected`,
+                `GreenTests — Connected`,
                 `Files: ${status.file_count}`,
                 `Symbols: ${status.symbol_count}`,
                 `Vectors: ${status.embedding_count}`,
@@ -48,15 +48,15 @@ export class StatusBarProvider implements vscode.Disposable {
 
     setIndexing(): void {
         this.item.text = '$(sync~spin) TF: Indexing...';
-        this.item.tooltip = 'TestForge is indexing your project';
+        this.item.tooltip = 'GreenTests is indexing your project';
     }
 
     private setOffline(): void {
         this.item.text = '$(circle-slash) TF: Offline';
         this.item.tooltip =
-            'TestForge server not running.\n' +
-            'Build it with: cargo build -p testforge-cli --features server\n' +
-            'Then run: testforge serve';
+            'GreenTests server not running.\n' +
+            'Build it with: cargo build -p greentests-cli --features server\n' +
+            'Then run: greentests serve';
         this.item.backgroundColor = new vscode.ThemeColor(
             'statusBarItem.warningBackground'
         );

@@ -1,13 +1,13 @@
 {
-  "name": "testforge",
-  "displayName": "TestForge",
+  "name": "greentests",
+  "displayName": "GreenTests",
   "description": "Semantic code search and AI-powered test generation",
   "version": "0.1.0",
-  "publisher": "testforge",
+  "publisher": "greentests",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/testforge/testforge"
+    "url": "https://github.com/cyrus937/greentests"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -15,70 +15,70 @@
   "categories": ["Testing", "Other"],
   "keywords": ["test", "testing", "AI", "search", "code generation"],
   "activationEvents": [
-    "workspaceContains:.testforge/config.toml"
+    "workspaceContains:.greentests/config.toml"
   ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "testforge.search",
-        "title": "TestForge: Search Codebase",
+        "command": "greentests.search",
+        "title": "GreenTests: Search Codebase",
         "icon": "$(search)"
       },
       {
-        "command": "testforge.generateTests",
-        "title": "TestForge: Generate Tests",
+        "command": "greentests.generateTests",
+        "title": "GreenTests: Generate Tests",
         "icon": "$(beaker)"
       },
       {
-        "command": "testforge.generateTestsForSymbol",
-        "title": "TestForge: Generate Tests for This Symbol"
+        "command": "greentests.generateTestsForSymbol",
+        "title": "GreenTests: Generate Tests for This Symbol"
       },
       {
-        "command": "testforge.indexProject",
-        "title": "TestForge: Index Project",
+        "command": "greentests.indexProject",
+        "title": "GreenTests: Index Project",
         "icon": "$(database)"
       },
       {
-        "command": "testforge.showStatus",
-        "title": "TestForge: Show Index Status"
+        "command": "greentests.showStatus",
+        "title": "GreenTests: Show Index Status"
       }
     ],
     "menus": {
       "editor/context": [
         {
-          "command": "testforge.generateTestsForSymbol",
-          "group": "testforge",
+          "command": "greentests.generateTestsForSymbol",
+          "group": "greentests",
           "when": "editorHasSelection"
         }
       ],
       "commandPalette": [
-        { "command": "testforge.search" },
-        { "command": "testforge.generateTests" },
-        { "command": "testforge.indexProject" },
-        { "command": "testforge.showStatus" }
+        { "command": "greentests.search" },
+        { "command": "greentests.generateTests" },
+        { "command": "greentests.indexProject" },
+        { "command": "greentests.showStatus" }
       ]
     },
     "configuration": {
-      "title": "TestForge",
+      "title": "GreenTests",
       "properties": {
-        "testforge.serverUrl": {
+        "greentests.serverUrl": {
           "type": "string",
           "default": "http://127.0.0.1:7654",
-          "description": "TestForge API server URL"
+          "description": "GreenTests API server URL"
         },
-        "testforge.autoIndex": {
+        "greentests.autoIndex": {
           "type": "boolean",
           "default": false,
           "description": "Automatically index on file save"
         },
-        "testforge.defaultFramework": {
+        "greentests.defaultFramework": {
           "type": "string",
           "default": "pytest",
           "enum": ["pytest", "unittest", "jest", "mocha", "vitest", "cargo-test", "junit"],
           "description": "Default test framework for generation"
         },
-        "testforge.searchLimit": {
+        "greentests.searchLimit": {
           "type": "number",
           "default": 15,
           "description": "Maximum search results to display"
@@ -88,20 +88,20 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "testforge",
-          "title": "TestForge",
-          "icon": "resources/icons/testforge.svg"
+          "id": "greentests",
+          "title": "GreenTests",
+          "icon": "resources/icons/greentests.svg"
         }
       ]
     },
     "views": {
-      "testforge": [
+      "greentests": [
         {
-          "id": "testforgeSearch",
+          "id": "greentestsSearch",
           "name": "Search Results"
         },
         {
-          "id": "testforgeStatus",
+          "id": "greentestsStatus",
           "name": "Index Status"
         }
       ]

@@ -10,9 +10,9 @@ build/
 .venv/
 *.so
 
-# TestForge runtime data
-.testforge/index/
-.testforge/cache/
+# GreenTests runtime data
+.greentests/index/
+.greentests/cache/
 
 # IDE
 .idea/

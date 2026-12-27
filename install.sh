@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# TestForge installer — builds and installs from source.
+# GreenTests installer — builds and installs from source.
 #
 # Usage:
-#   curl -sSf https://raw.githubusercontent.com/testforge/testforge/main/install.sh | bash
+#   curl -sSf https://raw.githubusercontent.com/cyrus937/greentests/main/install.sh | bash
 #   # or
 #   ./install.sh
 
@@ -21,7 +21,7 @@ err()  { echo -e "  ${RED}✗${RESET} $1" >&2; }
 info() { echo -e "  ${CYAN}→${RESET} $1"; }
 
 echo ""
-echo -e "  ${BOLD}🔥 TestForge Installer${RESET}"
+echo -e "  ${BOLD}🔥 GreenTests Installer${RESET}"
 echo ""
 
 # ── Check prerequisites ──────────────────────────────────────
@@ -69,9 +69,9 @@ echo ""
 # ── Build Rust ────────────────────────────────────────────────
 
 info "Building Rust CLI (release mode)..."
-cargo build --release --bin testforge 2>&1 | tail -3
+cargo build --release --bin greentests 2>&1 | tail -3
 
-BINARY="target/release/testforge"
+BINARY="target/release/greentests"
 if [ ! -f "$BINARY" ]; then
     err "Build failed — binary not found"
     exit 1
@@ -83,9 +83,9 @@ log "Built: $BINARY"
 INSTALL_DIR="${HOME}/.local/bin"
 mkdir -p "$INSTALL_DIR"
 
-cp "$BINARY" "$INSTALL_DIR/testforge"
-chmod +x "$INSTALL_DIR/testforge"
-log "Installed to $INSTALL_DIR/testforge"
+cp "$BINARY" "$INSTALL_DIR/greentests"
+chmod +x "$INSTALL_DIR/greentests"
+log "Installed to $INSTALL_DIR/greentests"
 
 # Check PATH
 if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
@@ -120,11 +120,11 @@ fi
 # ── Done ──────────────────────────────────────────────────────
 
 echo ""
-echo -e "  ${GREEN}${BOLD}✓ TestForge installed successfully!${RESET}"
+echo -e "  ${GREEN}${BOLD}✓ GreenTests installed successfully!${RESET}"
 echo ""
 echo "  Quick start:"
 echo -e "    ${CYAN}cd your-project${RESET}"
-echo -e "    ${CYAN}testforge init${RESET}"
-echo -e "    ${CYAN}testforge index .${RESET}"
-echo -e "    ${CYAN}testforge search \"authentication\"${RESET}"
+echo -e "    ${CYAN}greentests init${RESET}"
+echo -e "    ${CYAN}greentests index .${RESET}"
+echo -e "    ${CYAN}greentests search \"authentication\"${RESET}"
 echo ""

@@ -1,8 +1,8 @@
 /**
- * TestForge VS Code Extension
+ * GreenTests VS Code Extension
  *
  * Provides semantic code search and AI-powered test generation
- * directly in the editor via the TestForge API server.
+ * directly in the editor via the GreenTests API server.
  *
  * Features:
  * - Command Palette search with inline results
@@ -22,10 +22,10 @@ import { ApiClient } from './api/client';
 let statusBar: StatusBarProvider;
 
 export function activate(context: vscode.ExtensionContext): void {
-    console.log('TestForge extension activated');
+    console.log('GreenTests extension activated');
 
     // Initialize API client
-    const config = vscode.workspace.getConfiguration('testforge');
+    const config = vscode.workspace.getConfiguration('greentests');
     const serverUrl = config.get<string>('serverUrl', 'http://127.0.0.1:7654');
     const client = new ApiClient(serverUrl);
 
@@ -35,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     // Search results tree view
     const searchProvider = new SearchResultsProvider();
-    vscode.window.registerTreeDataProvider('testforgeSearch', searchProvider);
+    vscode.window.registerTreeDataProvider('greentestsSearch', searchProvider);
 
     // Commands
     const searchCmd = new SearchCommand(client, searchProvider);
@@ -43,14 +43,14 @@ export function activate(context: vscode.ExtensionContext): void {
     const indexCmd = new IndexProjectCommand(client, statusBar);
 
     context.subscriptions.push(
-        vscode.commands.registerCommand('testforge.search', () => searchCmd.execute()),
-        vscode.commands.registerCommand('testforge.generateTests', () => genTestsCmd.execute()),
+        vscode.commands.registerCommand('greentests.search', () => searchCmd.execute()),
+        vscode.commands.registerCommand('greentests.generateTests', () => genTestsCmd.execute()),
         vscode.commands.registerCommand(
-            'testforge.generateTestsForSymbol',
+            'greentests.generateTestsForSymbol',
             () => genTestsCmd.executeForSelection()
         ),
-        vscode.commands.registerCommand('testforge.indexProject', () => indexCmd.execute()),
-        vscode.commands.registerCommand('testforge.showStatus', () => showStatus(client)),
+        vscode.commands.registerCommand('greentests.indexProject', () => indexCmd.execute()),
+        vscode.commands.registerCommand('greentests.showStatus', () => showStatus(client)),
     );
 
     // Auto-index on save (if enabled)
@@ -70,7 +70,7 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
-    console.log('TestForge extension deactivated');
+    console.log('GreenTests extension deactivated');
 }
 
 async function showStatus(client: ApiClient): Promise<void> {
@@ -85,12 +85,12 @@ async function showStatus(client: ApiClient): Promise<void> {
         ].join('\n');
 
         vscode.window.showInformationMessage(
-            `TestForge Index Status`,
+            `GreenTests Index Status`,
             { modal: true, detail: message }
         );
     } catch (err: any) {
         vscode.window.showErrorMessage(
-            `TestForge: Cannot connect to server. Is it running? (${err.message})`
+            `GreenTests: Cannot connect to server. Is it running? (${err.message})`
         );
     }
 }

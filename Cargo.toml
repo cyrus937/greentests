@@ -1,21 +1,21 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/testforge-core",
-    "crates/testforge-indexer",
-    "crates/testforge-search",
-    "crates/testforge-server",
-    "crates/testforge-cli",
-    "crates/testforge-python",
+    "crates/greentests-core",
+    "crates/greentests-indexer",
+    "crates/greentests-search",
+    "crates/greentests-server",
+    "crates/greentests-cli",
+    "crates/greentests-python",
 ]
-# Frozen crates (testforge-server) and the PyO3 bridge (testforge-python) are
+# Frozen crates (greentests-server) and the PyO3 bridge (greentests-python) are
 # kept in the workspace but left out of the default build: `cargo build`,
 # `cargo test` and `cargo clippy` without `--workspace` only touch these.
 default-members = [
-    "crates/testforge-core",
-    "crates/testforge-indexer",
-    "crates/testforge-search",
-    "crates/testforge-cli",
+    "crates/greentests-core",
+    "crates/greentests-indexer",
+    "crates/greentests-search",
+    "crates/greentests-cli",
 ]
 
 [workspace.package]
@@ -23,7 +23,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Cyrille"]
 license = "MIT"
-repository = "https://github.com/cyrus937/testforge"
+repository = "https://github.com/cyrus937/greentests"
 description = "Semantic code search and AI-powered test generation"
 rust-version = "1.80"
 

@@ -25,14 +25,14 @@ export class SearchCommand {
             return;
         }
 
-        const config = vscode.workspace.getConfiguration('testforge');
+        const config = vscode.workspace.getConfiguration('greentests');
         const limit = config.get<number>('searchLimit', 15);
 
         try {
             const response = await vscode.window.withProgress(
                 {
                     location: vscode.ProgressLocation.Notification,
-                    title: `TestForge: Searching for "${query}"...`,
+                    title: `GreenTests: Searching for "${query}"...`,
                     cancellable: false,
                 },
                 async () => {
@@ -42,7 +42,7 @@ export class SearchCommand {
 
             if (response.results.length === 0) {
                 vscode.window.showInformationMessage(
-                    `TestForge: No results for "${query}". Try broader terms.`
+                    `GreenTests: No results for "${query}". Try broader terms.`
                 );
                 return;
             }
@@ -60,7 +60,7 @@ export class SearchCommand {
             }));
 
             const selected = await vscode.window.showQuickPick(items, {
-                title: `TestForge: ${response.total_results} results for "${query}" (${response.search_time_ms}ms)`,
+                title: `GreenTests: ${response.total_results} results for "${query}" (${response.search_time_ms}ms)`,
                 matchOnDescription: true,
                 matchOnDetail: true,
             });
@@ -70,7 +70,7 @@ export class SearchCommand {
             }
         } catch (err: any) {
             vscode.window.showErrorMessage(
-                `TestForge search failed: ${err.message}. Is the server running?`
+                `GreenTests search failed: ${err.message}. Is the server running?`
             );
         }
     }

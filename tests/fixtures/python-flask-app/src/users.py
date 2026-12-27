@@ -1,5 +1,5 @@
 """
-Sample Flask application for testing TestForge indexing and test generation.
+Sample Flask application for testing GreenTests indexing and test generation.
 This fixture simulates a small but realistic Python codebase.
 """
 

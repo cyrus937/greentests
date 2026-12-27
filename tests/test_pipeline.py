@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from testforge_ai.bridge import SymbolInfo
-from testforge_ai.embeddings.pipeline import (
+from greentests.bridge import SymbolInfo
+from greentests.embeddings.pipeline import (
     EmbeddingPipeline,
     EmbeddingPipelineConfig,
     PipelineReport,

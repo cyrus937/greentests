@@ -1,18 +1,18 @@
 # Configuration
 
-TestForge is configured via `.testforge/config.toml` at the project root.
+GreenTests is configured via `.greentests/config.toml` at the project root.
 Every option has a sensible default, so a minimal (or even empty) config
 file works out of the box.
 
 ## Configuration File Location
 
-TestForge discovers its configuration by walking up from the current
-directory until it finds a `.testforge/` directory. This means you can
-run `testforge` commands from any subdirectory of your project.
+GreenTests discovers its configuration by walking up from the current
+directory until it finds a `.greentests/` directory. This means you can
+run `greentests` commands from any subdirectory of your project.
 
 ```
 my-project/
-├── .testforge/
+├── .greentests/
 │   ├── config.toml      ← configuration lives here
 │   ├── index/           ← SQLite database
 │   └── cache/           ← embedding cache
@@ -61,7 +61,7 @@ exclude = [
 # Raise this if you have large generated files you want indexed.
 max_file_size_kb = 500
 
-# Whether to auto-start the file watcher when running `testforge index`.
+# Whether to auto-start the file watcher when running `greentests index`.
 watch = false
 
 # Number of parallel threads for parsing. 0 = auto-detect (uses all cores).
@@ -123,7 +123,7 @@ effort = "high"
 # ─────────────────────────────────────────────────────────────
 
 [generation]
-# Target test framework. TestForge uses this to format generated tests.
+# Target test framework. GreenTests uses this to format generated tests.
 #   Python:     "pytest", "unittest"
 #   JavaScript: "jest", "mocha", "vitest"
 #   Rust:       "cargo-test"
@@ -131,7 +131,7 @@ effort = "high"
 test_framework = "pytest"
 
 # Whether to include edge case analysis in the prompt.
-# When true, TestForge analyzes the function signature and body for
+# When true, GreenTests analyzes the function signature and body for
 # potential edge cases (empty strings, zero values, null inputs, etc.)
 # and adds them to the LLM prompt.
 include_edge_cases = true
@@ -164,15 +164,14 @@ cors = true
 
 ## Environment Variables
 
-TestForge reads API keys from environment variables for security
+GreenTests reads API keys from environment variables for security
 (never hardcode keys in `config.toml`):
 
 | Variable | Used by | Description |
 |----------|---------|-------------|
 | `ANTHROPIC_API_KEY` | `llm.provider = "claude"` | Anthropic API key |
 | `OPENAI_API_KEY` | `llm.provider = "openai"` or `embeddings.provider = "openai"` | OpenAI API key |
-| `TESTFORGE_LOG` | All | Log level override (e.g., `debug`, `trace`) |
-| `RUST_LOG` | Rust crates | Fine-grained Rust logging (e.g., `testforge_indexer=debug`) |
+| `RUST_LOG` | Rust crates | Fine-grained Rust logging (e.g., `greentests_indexer=debug`) |
 
 ## CLI Overrides
 
@@ -180,16 +179,16 @@ Some options can be overridden via CLI flags:
 
 ```bash
 # Override verbosity
-testforge -vvv index .
+greentests -vvv index .
 
 # Override output format
-testforge search "auth" --format json
+greentests search "auth" --format json
 
 # Override watch mode
-testforge index . --watch
+greentests index . --watch
 
 # Clean index before re-indexing
-testforge index . --clean
+greentests index . --clean
 ```
 
 ## Recommended Configurations
@@ -245,26 +244,26 @@ output_dir = "tests/generated"
 
 ## Data Directories
 
-TestForge stores its runtime data under `.testforge/`:
+GreenTests stores its runtime data under `.greentests/`:
 
 | Path | Contents | Size |
 |------|----------|------|
-| `.testforge/config.toml` | Configuration | ~1 KB |
-| `.testforge/index/testforge.db` | SQLite index (files + symbols) | ~1 MB per 1000 files |
-| `.testforge/cache/embeddings/` | Cached embedding vectors | ~1 KB per symbol |
+| `.greentests/config.toml` | Configuration | ~1 KB |
+| `.greentests/index/greentests.db` | SQLite index (files + symbols) | ~1 MB per 1000 files |
+| `.greentests/cache/embeddings/` | Cached embedding vectors | ~1 KB per symbol |
 
 The SQLite database uses WAL journal mode, so you may also see
-`testforge.db-wal` and `testforge.db-shm` files during operation.
-These are safe to delete when TestForge is not running.
+`greentests.db-wal` and `greentests.db-shm` files during operation.
+These are safe to delete when GreenTests is not running.
 
-## Ignoring TestForge Data
+## Ignoring GreenTests Data
 
 Add to your `.gitignore`:
 
 ```
-.testforge/index/
-.testforge/cache/
+.greentests/index/
+.greentests/cache/
 ```
 
-Keep `.testforge/config.toml` in version control so your team shares
+Keep `.greentests/config.toml` in version control so your team shares
 the same configuration.
