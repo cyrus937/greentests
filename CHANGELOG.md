@@ -5,6 +5,62 @@ All notable changes to TestForge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Default LLM is now `claude-opus-5-5`. `llm.temperature` is replaced by
+  `llm.effort` (`low` | `medium` | `high` | `xhigh` | `max`, default `high`)
+  because current Claude models no longer accept sampling parameters; an old
+  `temperature` key is ignored. `llm.max_tokens` defaults to 16000.
+- `gen-tests` now uses `llm.model`, `llm.effort` and `llm.max_tokens` from the
+  config (overridable with `--model`, `--effort`, `--max-tokens`), and honours
+  `generation.include_edge_cases` / `include_mocks`.
+- `gen-tests --edge-cases` / `--mocks` (always on, impossible to disable) are
+  replaced by `--no-edge-cases` / `--no-mocks`.
+- `gen-tests` no longer overwrites the user's `PYTHONPATH` (the REST server
+  route neither); both forward `llm.model`, `llm.effort`, `llm.max_tokens`
+  and `llm.api_key_env` to the Python layer.
+- Configs written by `testforge init` up to v0.1.0 are upgraded when loaded:
+  the old default model `claude-sonnet-4-20250514` (which rejects adaptive
+  thinking and `effort`) becomes `claude-opus-5-5`, and the old default
+  `max_tokens = 4096` becomes 16000, with a warning. The file is not
+  rewritten. A `max_tokens` below 8192 with a current model only warns.
+- Missing Anthropic credentials are reported once, up front, with a clear
+  message; `gen-tests` then stops instead of failing every symbol.
+- A response cut off at `max_tokens` (or with no text left after thinking)
+  is now reported as a failure instead of writing an empty or partial test
+  file.
+- The REST server and the VS Code extension are frozen: the server is behind
+  the `server` cargo feature of `testforge-cli` and out of the default build.
+- Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
+
+### Fixed
+- Search queries containing query-syntax characters (`login(`, `a:b`, `"`)
+  no longer fail; they are parsed leniently.
+- Python CI is now blocking (ruff, mypy, pytest) and runs the CLI end-to-end
+  tests against a freshly built binary.
+- `Cargo.lock` is no longer listed in `.gitignore`.
+- The Docker image builds the `server` feature again, so
+  `docker compose` can run `testforge serve`.
+- Search queries with query-syntax characters now search their words
+  (`user:login` finds `login`) instead of silently matching nothing.
+- API errors that would hit every symbol (invalid key, unknown model, a model
+  that rejects adaptive thinking or effort) now stop `gen-tests` after the
+  first symbol with a clear message.
+- `TestGenerator` checks credentials when it is created and no longer turns
+  configuration errors into an empty result list.
+- A configured `llm.api_key_env` that is empty is now an error instead of
+  silently falling back to other credentials.
+- `max_tokens = 0` is rejected (CLI and server) instead of silently using
+  the default budget.
+- The small-`max_tokens` and upgraded-defaults warnings are only shown by
+  commands that generate tests, not by `index`, `search` or `status`.
+- The REST generate route forwards `llm.provider`.
+- CI lints and tests the frozen server crate and runs a release build.
+- `gen-tests` exits with a non-zero code when generation fails for at least
+  one symbol or stops early (missing credentials, Python not found), so
+  scripts and CI notice it.
+
 ## [0.1.0] — 2025-01-15
 
 ### Added

@@ -102,17 +102,20 @@ batch_size = 64
 provider = "claude"
 
 # Model identifier.
-model = "claude-sonnet-4-20250514"
+model = "claude-opus-5-5"
 
 # Environment variable containing the API key.
 api_key_env = "ANTHROPIC_API_KEY"
 
-# Maximum tokens per generation request.
-max_tokens = 4096
+# Maximum output tokens per generation request. Thinking tokens count
+# against this budget, so keep it generous to avoid truncated tests.
+max_tokens = 16000
 
-# Sampling temperature. Lower = more deterministic.
-# 0.0–0.3 recommended for code generation.
-temperature = 0.2
+# Reasoning effort: "low" | "medium" | "high" | "xhigh" | "max".
+# Higher effort gives more thorough tests and costs more tokens.
+# Current Claude models do not accept `temperature`; an old
+# `temperature` key in this file is ignored.
+effort = "high"
 
 
 # ─────────────────────────────────────────────────────────────

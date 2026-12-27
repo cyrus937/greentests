@@ -53,7 +53,10 @@ export class StatusBarProvider implements vscode.Disposable {
 
     private setOffline(): void {
         this.item.text = '$(circle-slash) TF: Offline';
-        this.item.tooltip = 'TestForge server not running.\nRun: testforge serve';
+        this.item.tooltip =
+            'TestForge server not running.\n' +
+            'Build it with: cargo build -p testforge-cli --features server\n' +
+            'Then run: testforge serve';
         this.item.backgroundColor = new vscode.ThemeColor(
             'statusBarItem.warningBackground'
         );

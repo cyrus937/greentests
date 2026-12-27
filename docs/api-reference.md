@@ -1,5 +1,12 @@
 # API Reference
 
+> [!WARNING]
+> **The REST server is frozen** while the CLI and CI workflow are the priority.
+> It is not part of the default build (`cargo build -p testforge-cli --features server`)
+> and parts of this reference are out of date: routes with path parameters
+> (`/api/symbols/{name}`, `/api/generate-tests/{job_id}`, `/ws/progress/{job_id}`)
+> currently return 404, and the `temperature` field below is ignored.
+
 TestForge exposes a REST API for programmatic access from CI/CD pipelines,
 editor extensions, and custom integrations. The API server is implemented
 in Rust using Axum (Phase 4 of the roadmap).
@@ -209,8 +216,7 @@ POST /api/generate-tests
   "framework": "pytest",
   "include_edge_cases": true,
   "include_mocks": true,
-  "max_tokens": 4096,
-  "temperature": 0.2
+  "max_tokens": 16000
 }
 ```
 
@@ -220,8 +226,8 @@ POST /api/generate-tests
 | `framework` | string | from config | Test framework to use |
 | `include_edge_cases` | boolean | `true` | Analyze and test edge cases |
 | `include_mocks` | boolean | `true` | Generate mock setups |
-| `max_tokens` | integer | `4096` | Max LLM response tokens |
-| `temperature` | float | `0.2` | LLM sampling temperature |
+| `max_tokens` | integer | `llm.max_tokens` | Max LLM output tokens (thinking included) |
+| `temperature` | float | — | Ignored (kept for compatibility; see `llm.effort`) |
 
 **Response** `202 Accepted`
 

@@ -18,26 +18,26 @@ release: ## Build optimized release binary
 
 test: test-rust test-python ## Run all tests
 
-test-rust: ## Run Rust tests
-	cargo test --workspace
+test-rust: ## Run Rust tests (default members: core, indexer, search, cli)
+	cargo test
 
-test-python: ## Run Python tests
-	PYTHONPATH=python:$$PYTHONPATH python -m pytest tests/ -v
+test-python: build ## Run Python tests (CLI end-to-end tests use target/debug/testforge)
+	PATH=$(CURDIR)/target/debug:$$PATH PYTHONPATH=python:$$PYTHONPATH python -m pytest tests/ -v
 
-test-python-slow: ## Run Python tests including slow ML tests
-	PYTHONPATH=python:$$PYTHONPATH python -m pytest tests/ -v --run-slow
+test-python-slow: build ## Run Python tests including slow ML tests
+	PATH=$(CURDIR)/target/debug:$$PATH PYTHONPATH=python:$$PYTHONPATH python -m pytest tests/ -v --run-slow
 
 # ── Lint ──────────────────────────────────────────────────────
 
 lint: lint-rust lint-python ## Run all linters
 
 lint-rust: ## Lint Rust code
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --all-targets -- -D warnings
 	cargo fmt --all -- --check
 
 lint-python: ## Lint Python code
 	ruff check python/
-	mypy python/testforge_ai/ --ignore-missing-imports || true
+	mypy python/testforge_ai/ --ignore-missing-imports
 
 # ── Format ────────────────────────────────────────────────────
 

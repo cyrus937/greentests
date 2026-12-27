@@ -61,6 +61,9 @@ impl AppState {
         let search_engine = SearchEngine::open(&search_dir, &config)?;
 
         info!("Server state initialized for {}", project_root.display());
+        for note in &config.upgrade_notes {
+            tracing::warn!("{note}");
+        }
 
         Ok(Self {
             config,

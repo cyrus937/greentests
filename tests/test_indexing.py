@@ -8,8 +8,9 @@ storage — works end-to-end.
 
 from __future__ import annotations
 
-import subprocess
+import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -153,3 +154,47 @@ class TestSearchFeatures:
         import json
         data = json.loads(result.stdout)
         assert len(data) <= 2
+
+
+class TestGenTestsExitCode:
+    """`gen-tests` must report failures to scripts and CI through its exit code."""
+
+    @pytest.fixture
+    def project(self, tmp_path: Path) -> Path:
+        project = tmp_path / "project"
+        shutil.copytree(FLASK_APP, project)
+        for command in (("init",), ("index", ".")):
+            result = testforge_cli(*command, cwd=project)
+            assert result.returncode == 0, result.stderr
+        return project
+
+    @pytest.mark.parametrize(
+        ("python_exit", "succeeds", "message"),
+        [
+            (0, True, ""),
+            (1, False, "failed for"),
+            (3, False, "configuration error"),  # CONFIG_ERROR_EXIT_CODE
+        ],
+    )
+    def test_exit_code_follows_the_python_layer(
+        self,
+        project: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        python_exit: int,
+        succeeds: bool,
+        message: str,
+    ):
+        # Stand-in for the Python AI layer: no LLM call, only its exit code.
+        fake_bin = tmp_path / "bin"
+        fake_bin.mkdir()
+        fake_python = fake_bin / "python3"
+        fake_python.write_text(f"#!/bin/sh\nexit {python_exit}\n")
+        fake_python.chmod(0o755)
+        monkeypatch.setenv("PATH", str(fake_bin), prepend=os.pathsep)
+
+        result = testforge_cli("gen-tests", "src/auth.py", cwd=project)
+
+        assert (result.returncode == 0) is succeeds, result.stdout + result.stderr
+        assert message in result.stderr
+        assert "Done in" in result.stdout  # the summary is shown either way

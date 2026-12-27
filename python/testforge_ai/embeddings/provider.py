@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 
 @dataclass(frozen=True)
 class EmbeddingResult:
     """Single embedding result with metadata."""
 
-    vector: np.ndarray
+    vector: npt.NDArray[Any]
     text: str
     token_count: int
 

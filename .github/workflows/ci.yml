@@ -14,8 +14,6 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    env:
-      PYO3_PYTHON: python
     strategy:
       fail-fast: false
       matrix:
@@ -24,38 +22,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python (for PyO3)
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - name: Cache Cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+        uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      # Without --workspace, cargo only builds the workspace default-members
+      # (core, indexer, search, cli). The frozen REST server and the PyO3
+      # bridge are excluded.
       - name: Clippy lints
-        run: cargo clippy --workspace --exclude testforge-python --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test --workspace --exclude testforge-python
+        run: cargo test
 
-      - name: Build release
-        run: cargo build --workspace --exclude testforge-python --release
+      # The REST server is frozen, not abandoned: keep it linted and tested
+      # (once, on Linux) so it does not rot while it is out of the default build.
+      - name: Clippy (frozen server)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo clippy -p testforge-server -p testforge-cli --features testforge-cli/server --all-targets -- -D warnings
+
+      - name: Tests (frozen server)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test -p testforge-server
+
+      # Release profile (LTO, codegen-units = 1) catches failures that debug
+      # builds miss; same command as the Docker image.
+      - name: Release build
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo build --release -p testforge-cli --features server --bin testforge
 
   python:
     name: Python
@@ -69,16 +70,32 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      # The CLI end-to-end tests in tests/test_indexing.py drive the
+      # `testforge` binary; they are skipped when it is not on PATH.
+      - name: Build the testforge CLI
         run: |
-          pip install ruff mypy pytest numpy
-          pip install -e ".[dev]" || true
+          cargo build -p testforge-cli
+          echo "$GITHUB_WORKSPACE/target/debug" >> "$GITHUB_PATH"
+
+      # Dependencies are installed directly rather than with `pip install -e .`:
+      # the maturin build of the Python package is reworked in step 1 of the
+      # roadmap (split into a Rust core wheel and a pure-Python package).
+      - name: Install Python dependencies
+        run: pip install "anthropic>=2.25.0" numpy pydantic rich pytest ruff mypy
 
       - name: Lint with ruff
         run: ruff check python/
 
       - name: Type check
-        run: mypy python/testforge_ai/ --ignore-missing-imports || true
+        run: mypy python/testforge_ai/ --ignore-missing-imports
 
       - name: Run Python tests
-        run: pytest tests/ -v || true
+        run: pytest tests/ -v
+        env:
+          PYTHONPATH: python

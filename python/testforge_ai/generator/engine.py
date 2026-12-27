@@ -16,7 +16,13 @@ from typing import Any
 from testforge_ai.bridge import SymbolInfo, TestForgeBridge
 from testforge_ai.generator.prompts.edge_cases import build_edge_case_prompt
 from testforge_ai.generator.prompts.unit_test import build_unit_test_prompt
-from testforge_ai.generator.providers.claude import ClaudeProvider
+from testforge_ai.generator.providers.claude import (
+    DEFAULT_EFFORT,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MODEL,
+    ClaudeProvider,
+    LlmConfigurationError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +35,7 @@ class GenerationRequest:
     test_framework: str = "pytest"
     include_edge_cases: bool = True
     include_mocks: bool = True
-    max_tokens: int = 4096
-    temperature: float = 0.2
+    max_tokens: int = DEFAULT_MAX_TOKENS
 
 
 @dataclass
@@ -60,6 +65,12 @@ class TestGenerator:
         LLM provider name: ``"claude"``, ``"openai"``, or ``"local"``.
     api_key : str or None
         API key for the LLM provider. If None, reads from environment.
+    model : str
+        Model identifier (``llm.model`` in the config).
+    effort : str
+        Reasoning effort (``llm.effort`` in the config).
+    api_key_env : str or None
+        Environment variable holding the API key (``llm.api_key_env``).
 
     Examples
     --------
@@ -73,9 +84,12 @@ class TestGenerator:
         project_root: Path,
         provider: str = "claude",
         api_key: str | None = None,
+        model: str = DEFAULT_MODEL,
+        effort: str = DEFAULT_EFFORT,
+        api_key_env: str | None = None,
     ):
         self.bridge = TestForgeBridge(project_root)
-        self.provider = self._init_provider(provider, api_key)
+        self.provider = self._init_provider(provider, api_key, model, effort, api_key_env)
         self.project_root = project_root
 
     def generate_for_symbol(
@@ -129,6 +143,9 @@ class TestGenerator:
                 request = GenerationRequest(target=sym, **kwargs)
                 result = self._generate(request, all_symbols)
                 results.append(result)
+            except LlmConfigurationError:
+                # Affects every symbol (credentials, model): stop and report it.
+                raise
             except Exception as e:
                 logger.warning("Failed to generate tests for %s: %s", sym.qualified_name, e)
 
@@ -163,7 +180,6 @@ class TestGenerator:
         raw_output = self.provider.generate(
             prompt=prompt,
             max_tokens=request.max_tokens,
-            temperature=request.temperature,
         )
 
         # 5. Post-process
@@ -241,10 +257,21 @@ class TestGenerator:
         # No code block found — return raw output
         return raw
 
-    def _init_provider(self, name: str, api_key: str | None) -> ClaudeProvider:
+    def _init_provider(
+        self,
+        name: str,
+        api_key: str | None,
+        model: str,
+        effort: str,
+        api_key_env: str | None,
+    ) -> ClaudeProvider:
         """Initialize the LLM provider."""
         if name == "claude":
-            return ClaudeProvider(api_key=api_key)
+            provider = ClaudeProvider(
+                api_key=api_key, model=model, effort=effort, api_key_env=api_key_env
+            )
+            provider.check_credentials()
+            return provider
         else:
             raise ValueError(f"Unsupported LLM provider: {name}")
 

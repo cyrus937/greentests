@@ -11,7 +11,7 @@ use std::time::Instant;
 use clap::Args;
 use colored::Colorize;
 use testforge_core::models::SymbolKind;
-use testforge_core::Config;
+use testforge_core::{python_env, Config};
 use testforge_indexer::Indexer;
 
 #[derive(Args)]
@@ -32,13 +32,13 @@ pub struct GenTestsArgs {
     #[arg(long)]
     framework: Option<String>,
 
-    /// Include edge case analysis
-    #[arg(long, default_value = "true")]
-    edge_cases: bool,
+    /// Skip edge case analysis (overrides `generation.include_edge_cases`)
+    #[arg(long)]
+    no_edge_cases: bool,
 
-    /// Include mock/stub generation
-    #[arg(long, default_value = "true")]
-    mocks: bool,
+    /// Skip mock/stub generation (overrides `generation.include_mocks`)
+    #[arg(long)]
+    no_mocks: bool,
 
     /// Output directory for generated tests
     #[arg(short, long)]
@@ -48,17 +48,21 @@ pub struct GenTestsArgs {
     #[arg(long)]
     provider: Option<String>,
 
-    /// LLM model override
+    /// LLM model override (defaults to `llm.model`)
     #[arg(long)]
     model: Option<String>,
+
+    /// Reasoning effort override: low, medium, high, xhigh, max (defaults to `llm.effort`)
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(testforge_core::config::VALID_EFFORTS))]
+    effort: Option<String>,
 
     /// Preview generated tests without writing to disk
     #[arg(long)]
     dry_run: bool,
 
-    /// Maximum tokens for the LLM response
-    #[arg(long, default_value = "4096")]
-    max_tokens: usize,
+    /// Maximum output tokens for the LLM response (defaults to `llm.max_tokens`)
+    #[arg(long, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+    max_tokens: Option<usize>,
 }
 
 pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
@@ -124,9 +128,27 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
         .clone()
         .unwrap_or_else(|| config.llm.provider.clone());
 
+    let model = args
+        .model
+        .clone()
+        .unwrap_or_else(|| config.llm.model.clone());
+    let effort = args
+        .effort
+        .clone()
+        .unwrap_or_else(|| config.llm.effort.clone());
+    let max_tokens = args.max_tokens.unwrap_or(config.llm.max_tokens);
+    let edge_cases = config.generation.include_edge_cases && !args.no_edge_cases;
+    let mocks = config.generation.include_mocks && !args.no_mocks;
+
+    for warning in config.generation_warnings(max_tokens) {
+        println!("  {} {}", "⚠".yellow(), warning.yellow());
+    }
+
     // Invoke the Python AI layer for each symbol
     let mut generated = 0;
     let mut failed = 0;
+    // Set when a problem that affects every symbol stops the run early.
+    let mut fatal: Option<&str> = None;
 
     for sym in &symbols {
         let target_arg = &sym.qualified_name;
@@ -149,29 +171,31 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
             .arg(&framework)
             .arg("--provider")
             .arg(&provider)
+            .arg("--model")
+            .arg(&model)
+            .arg("--effort")
+            .arg(&effort)
             .arg("--max-tokens")
-            .arg(args.max_tokens.to_string());
+            .arg(max_tokens.to_string());
 
-        if args.edge_cases {
+        if edge_cases {
             cmd.arg("--edge-cases");
         }
-        if args.mocks {
+        if mocks {
             cmd.arg("--mocks");
         }
         if args.dry_run {
             cmd.arg("--dry-run");
         }
-        if let Some(ref model) = args.model {
-            cmd.arg("--model").arg(model);
-        }
         if !args.dry_run {
             cmd.arg("--output-dir")
                 .arg(output_path.to_str().unwrap_or("."));
         }
+        if let Some(ref api_key_env) = config.llm.api_key_env {
+            cmd.arg("--api-key-env").arg(api_key_env);
+        }
 
-        // Set PYTHONPATH to include the project's python/ directory
-        let python_path = project_root.join("python");
-        cmd.env("PYTHONPATH", python_path.to_str().unwrap_or(""));
+        python_env::configure_python_command(&mut cmd, &project_root);
 
         let result = cmd.output();
 
@@ -221,6 +245,24 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
                             }
                         }
                     }
+                } else if output.status.code() == Some(python_env::PYTHON_CONFIG_ERROR_EXIT_CODE) {
+                    // Configuration problem (e.g. no API credentials): every
+                    // other symbol would fail the same way, so stop here.
+                    failed += 1;
+                    println!("    {} {}", "✗".red(), "Configuration error".red().bold());
+                    for line in stderr.lines().filter(|l| !l.trim_start().starts_with('{')) {
+                        println!("      {}", line);
+                    }
+                    let remaining = symbols.len() - generated - failed;
+                    if remaining > 0 {
+                        println!(
+                            "    {} Skipped the remaining {} symbol(s)",
+                            "○".yellow(),
+                            remaining
+                        );
+                    }
+                    fatal = Some("configuration error");
+                    break;
                 } else {
                     failed += 1;
                     println!("    {} Failed for {}", "✗".red(), sym.qualified_name.red());
@@ -239,6 +281,7 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
                         "✗".red(),
                         "pip install -e '.[dev]'".cyan()
                     );
+                    fatal = Some("Python not found");
                     break;
                 }
                 println!("    {} Error: {}", "✗".red(), e);
@@ -268,6 +311,17 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
         );
     }
     println!();
+
+    // Failures must reach scripts and CI through the exit code.
+    if let Some(reason) = fatal {
+        anyhow::bail!("test generation stopped: {reason}");
+    }
+    if failed > 0 {
+        anyhow::bail!(
+            "test generation failed for {failed} of {} symbol(s)",
+            symbols.len()
+        );
+    }
 
     Ok(())
 }
