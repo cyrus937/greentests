@@ -41,7 +41,27 @@ impl IndexStore {
         )?;
         conn.execute_batch("PRAGMA query_only = ON;")?;
         let store = Self { conn };
-        Ok(store.generation()?.map(|_| store))
+        Ok(store.is_ready()?.then_some(store))
+    }
+
+    /// Whether a run succeeded. Databases of older versions have no generation
+    /// until the next run: they are ready if they hold files.
+    fn is_ready(&self) -> Result<bool> {
+        if self.generation()?.is_some() {
+            return Ok(true);
+        }
+        Ok(self.has_table("files")?
+            && self
+                .conn
+                .query_row("SELECT EXISTS (SELECT 1 FROM files)", [], |row| row.get(0))?)
+    }
+
+    fn has_table(&self, name: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            params![name],
+            |row| row.get(0),
+        )?)
     }
 
     /// Prepare the database under a temporary name, so that readers never see
@@ -164,14 +184,10 @@ impl IndexStore {
         result
     }
 
-    /// Identifier of the current content, or `None` if no run ever succeeded.
+    /// Identifier of the current content, or `None` before the first
+    /// successful run (or the first one since an older version).
     pub fn generation(&self) -> Result<Option<String>> {
-        let has_meta: bool = self.conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
-            [],
-            |row| row.get(0),
-        )?;
-        if !has_meta {
+        if !self.has_table("meta")? {
             return Ok(None);
         }
         Ok(self

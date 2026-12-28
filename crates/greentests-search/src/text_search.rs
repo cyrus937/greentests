@@ -8,9 +8,9 @@ use std::path::Path;
 
 use greentests_core::models::{MatchSource, SearchResult, Symbol};
 use greentests_core::{GreenTestsError, Result};
-use tantivy::collector::TopDocs;
+use tantivy::collector::{Count, TopDocs};
 use tantivy::directory::{Directory, MmapDirectory};
-use tantivy::query::QueryParser;
+use tantivy::query::{Query, QueryParser};
 use tantivy::schema::*;
 use tantivy::{Index, IndexReader, IndexSettings, IndexWriter, ReloadPolicy, TantivyDocument};
 use tracing::{debug, info};
@@ -251,34 +251,10 @@ impl TextIndex {
     /// [`sanitize_query`]), so `login(` or `user:login` search for `login` and
     /// `user login` instead of failing or silently matching nothing.
     pub fn search(&self, query_str: &str, limit: usize) -> Result<Vec<SearchResult>> {
-        let normalized_query = sanitize_query(query_str);
-        if normalized_query.is_empty() {
+        let Some(query) = self.parse_query(query_str) else {
             return Ok(Vec::new());
-        }
-
+        };
         let searcher = self.reader.searcher();
-
-        let query_parser = QueryParser::for_index(
-            &self.index,
-            vec![
-                self.fields.name,
-                self.fields.qualified_name,
-                self.fields.signature,
-                self.fields.docstring,
-                self.fields.source,
-            ],
-        );
-
-        // Lenient parsing is a safety net only: after sanitizing, the query
-        // holds words (and possibly AND/OR/NOT), which always parse.
-        let (query, parse_errors) = query_parser.parse_query_lenient(&normalized_query);
-        if !parse_errors.is_empty() {
-            debug!(
-                query = query_str,
-                errors = ?parse_errors,
-                "Query had invalid syntax; parsed leniently"
-            );
-        }
 
         let top_docs = searcher
             .search(&query, &TopDocs::with_limit(limit))
@@ -314,6 +290,48 @@ impl TextIndex {
         );
 
         Ok(results)
+    }
+
+    /// Number of documents that match a query.
+    pub fn match_count(&self, query_str: &str) -> Result<usize> {
+        let Some(query) = self.parse_query(query_str) else {
+            return Ok(0);
+        };
+        self.reader
+            .searcher()
+            .search(&query, &Count)
+            .map_err(|e| GreenTestsError::internal(format!("Search failed: {e}")))
+    }
+
+    /// Parse user input, or return `None` when it holds no word.
+    fn parse_query(&self, query_str: &str) -> Option<Box<dyn Query>> {
+        let normalized_query = sanitize_query(query_str);
+        if normalized_query.is_empty() {
+            return None;
+        }
+
+        let query_parser = QueryParser::for_index(
+            &self.index,
+            vec![
+                self.fields.name,
+                self.fields.qualified_name,
+                self.fields.signature,
+                self.fields.docstring,
+                self.fields.source,
+            ],
+        );
+
+        // Lenient parsing is a safety net only: after sanitizing, the query
+        // holds words (and possibly AND/OR/NOT), which always parse.
+        let (query, parse_errors) = query_parser.parse_query_lenient(&normalized_query);
+        if !parse_errors.is_empty() {
+            debug!(
+                query = query_str,
+                errors = ?parse_errors,
+                "Query had invalid syntax; parsed leniently"
+            );
+        }
+        Some(query)
     }
 
     /// Get the total number of documents in the index.

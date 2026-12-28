@@ -22,6 +22,7 @@ use greentests_search::{ranking, SearchEngine, SearchQuery};
 
 /// Minimum number of candidates fetched. Filters, name boosts and the limit per
 /// file apply afterwards: fetching only `limit` candidates would miss results.
+/// When it is not enough either, every match is fetched.
 const MIN_CANDIDATES: usize = 1000;
 
 const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -150,7 +151,7 @@ impl Project {
             engine.rebuild_text(&indexer.all_symbols()?, &generation)?;
             Some(SearchIndexSize {
                 documents: engine.text_doc_count()?,
-                vectors: engine.vector_count(),
+                vectors: vector_count(&engine),
             })
         };
 
@@ -175,21 +176,34 @@ impl Project {
         query.path_prefix = query.path_prefix.as_deref().map(with_forward_slashes);
 
         let mut results = if self.has_search_index() {
-            let candidates = query.clone().with_limit(query.limit.max(MIN_CANDIDATES));
-            // Queries are not embedded yet: full-text search only.
-            let mut results = self.search_engine()?.search(&candidates, None)?;
-            rank(&mut results, &query.query);
-            ranking::deduplicate(&mut results);
-            ranking::diversify(&mut results, MAX_RESULTS_PER_FILE);
-            results
+            self.search_keywords(&query)?
         } else {
             Vec::new()
         };
-
         if results.is_empty() {
-            results = search_substring(store.all_symbols()?, &query);
+            results = select(search_substring(store.all_symbols()?, &query), &query);
         }
         results.truncate(query.limit);
+        Ok(results)
+    }
+
+    /// Queries are not embedded yet: full-text search only.
+    fn search_keywords(&self, query: &SearchQuery) -> Result<Vec<SearchResult>> {
+        let engine = self.search_engine()?;
+        let search = |candidates: usize| -> Result<Vec<SearchResult>> {
+            let candidates = query.clone().with_limit(candidates);
+            Ok(select(engine.search(&candidates, None)?, query))
+        };
+
+        let candidates = query.limit.max(MIN_CANDIDATES);
+        let results = search(candidates)?;
+        if results.len() < query.limit {
+            // The missing results may be ranked further down.
+            let matches = engine.text_match_count(&query.query)?;
+            if matches > candidates {
+                return search(matches);
+            }
+        }
         Ok(results)
     }
 
@@ -232,7 +246,7 @@ impl Project {
         let engine = self.search_engine()?;
         Ok(SearchIndexSize {
             documents: engine.text_doc_count()?,
-            vectors: engine.vector_count(),
+            vectors: vector_count(&engine),
         })
     }
 
@@ -284,6 +298,15 @@ impl Project {
     }
 }
 
+/// Vectors are optional and no command reads them yet: a damaged file only
+/// deserves a warning.
+fn vector_count(engine: &SearchEngine) -> usize {
+    engine.vector_count().unwrap_or_else(|error| {
+        tracing::warn!("Cannot read the vectors, run `greentests-ai embed` again: {error}");
+        0
+    })
+}
+
 /// Run a removal; it is fine if there is nothing to remove.
 fn remove(operation: impl FnMut() -> std::io::Result<()>) -> Result<()> {
     match retry_while(is_file_in_use, operation) {
@@ -292,12 +315,20 @@ fn remove(operation: impl FnMut() -> std::io::Result<()>) -> Result<()> {
     }
 }
 
+/// Rank results and drop duplicates and the excess of each file.
+fn select(mut results: Vec<SearchResult>, query: &SearchQuery) -> Vec<SearchResult> {
+    rank(&mut results, &query.query);
+    ranking::deduplicate(&mut results);
+    ranking::diversify(&mut results, MAX_RESULTS_PER_FILE);
+    results
+}
+
 /// Used when the full-text index finds nothing, e.g. for a part of a word.
 fn search_substring(symbols: Vec<Symbol>, query: &SearchQuery) -> Vec<SearchResult> {
     let needle = query.query.to_lowercase();
     let contains = |text: &str| text.to_lowercase().contains(&needle);
 
-    let mut results: Vec<_> = symbols
+    symbols
         .into_iter()
         .filter(|s| {
             contains(&s.name)
@@ -318,9 +349,7 @@ fn search_substring(symbols: Vec<Symbol>, query: &SearchQuery) -> Vec<SearchResu
             score: 0.5,
             match_source: MatchSource::FullText,
         })
-        .collect();
-    rank(&mut results, &query.query);
-    results
+        .collect()
 }
 
 /// Parse a language name or file extension, e.g. `"python"` or `"py"`.
@@ -525,20 +554,103 @@ mod tests {
     }
 
     #[test]
-    fn clean_run_repairs_a_damaged_search_index() {
-        for damaged in ["vectors/vectors.bin", "tantivy/meta.json"] {
-            let (_dir, project) = project(&[("auth.py", AUTH)]);
-            project.index(false).unwrap();
-            std::fs::write(project.search_dir().join(damaged), "x").unwrap();
+    fn matches_ranked_after_the_first_window_are_found() {
+        let big: String = (0..MIN_CANDIDATES + 100)
+            .map(|i| format!("def token_{i}():\n    pass\n\n"))
+            .collect();
+        // Longer, so ranked after every function of the first file
+        let body = "    value = compute(something, other)\n".repeat(30);
+        let small = format!("def use():\n{body}    return token\n");
+        let mut files = vec![("big.py", big.as_str())];
+        files.extend(["a.py", "b.py", "c.py", "d.py", "e.py"].map(|name| (name, small.as_str())));
+        let (_dir, project) = project(&files);
+        project.index(false).unwrap();
 
-            let error = project.search(&SearchQuery::new("login")).unwrap_err();
-            assert!(error.to_string().contains("index --clean"), "{error}");
-            project.index(true).unwrap();
-            assert_eq!(
-                names(&project.search(&SearchQuery::new("login")).unwrap())[0],
-                "login"
-            );
-        }
+        let results = project
+            .search(&SearchQuery::new("token").with_limit(10))
+            .unwrap();
+        assert_eq!(results.len(), 10);
+        let query = SearchQuery::new("token").with_path_prefix("a.py");
+        assert_eq!(project.search(&query).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn part_of_a_word_follows_the_limit_per_file() {
+        let source: String = (0..10)
+            .map(|i| format!("def authenticate{i}():\n    pass\n\n"))
+            .collect();
+        let (_dir, project) = project(&[("a.py", &source), ("b.py", &source)]);
+        project.index(false).unwrap();
+
+        let query = SearchQuery::new("uthentic").with_limit(20);
+        let results = project.search(&query).unwrap();
+        assert_eq!(results.len(), 2 * MAX_RESULTS_PER_FILE);
+    }
+
+    #[test]
+    fn index_of_an_older_version_stays_usable() {
+        let (_dir, project) = project(&[("auth.py", AUTH)]);
+        project.index(false).unwrap();
+        rusqlite::Connection::open(Indexer::db_path(&project.root))
+            .unwrap()
+            .execute_batch("DROP TABLE meta")
+            .unwrap();
+
+        assert_eq!(project.status().unwrap().file_count, 1);
+        assert_eq!(project.symbols(&SymbolFilter::default()).unwrap().len(), 3);
+        assert!(!project
+            .search(&SearchQuery::new("login"))
+            .unwrap()
+            .is_empty());
+
+        // The next run upgrades it.
+        let outcome = project.index(false).unwrap();
+        assert_eq!(outcome.report.files_skipped, 1);
+        assert!(outcome.search_index.is_some());
+        assert!(project.index(false).unwrap().search_index.is_none());
+    }
+
+    #[test]
+    fn vectors_are_not_loaded_by_keyword_searches() {
+        let (_dir, project) = project(&[("auth.py", AUTH)]);
+        project.index(false).unwrap();
+        // A header that announces 7 vectors, without the vectors
+        let header = br#"{"version": 1, "dimension": 384, "count": 7}"#;
+        let mut file = (header.len() as u32).to_le_bytes().to_vec();
+        file.extend(header);
+        let path = project.search_dir().join("vectors").join("vectors.bin");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file).unwrap();
+
+        assert!(!project
+            .search(&SearchQuery::new("login"))
+            .unwrap()
+            .is_empty());
+        assert_eq!(project.search_index_size().unwrap().vectors, 7);
+
+        // Damaged vectors do not block the commands that do not use them.
+        std::fs::write(&path, "x").unwrap();
+        project.search(&SearchQuery::new("login")).unwrap();
+        project.index(false).unwrap();
+        assert_eq!(project.search_index_size().unwrap().vectors, 0);
+        project.index(true).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn clean_run_repairs_a_damaged_search_index() {
+        let (_dir, project) = project(&[("auth.py", AUTH)]);
+        project.index(false).unwrap();
+        let meta = project.search_dir().join("tantivy").join("meta.json");
+        std::fs::write(meta, "x").unwrap();
+
+        let error = project.search(&SearchQuery::new("login")).unwrap_err();
+        assert!(error.to_string().contains("index --clean"), "{error}");
+        project.index(true).unwrap();
+        assert_eq!(
+            names(&project.search(&SearchQuery::new("login")).unwrap())[0],
+            "login"
+        );
     }
 
     #[test]

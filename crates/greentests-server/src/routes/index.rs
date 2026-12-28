@@ -128,9 +128,9 @@ mod tests {
     async fn failed_job_is_reported() {
         let dir = tempfile::TempDir::new().unwrap();
         let state = state(dir.path());
-        let vectors = dir.path().join(".greentests/search/vectors");
-        std::fs::create_dir_all(&vectors).unwrap();
-        std::fs::write(vectors.join("vectors.bin"), "x").unwrap();
+        let text_index = dir.path().join(".greentests/search/tantivy");
+        std::fs::create_dir_all(&text_index).unwrap();
+        std::fs::write(text_index.join("meta.json"), "x").unwrap();
         let done = run_index(state, false).await;
         assert!(matches!(done, JobProgress::Error { .. }), "{done:?}");
     }

@@ -784,6 +784,7 @@ dependencies = [
  "greentests-core",
  "greentests-indexer",
  "greentests-search",
+ "rusqlite",
  "tempfile",
  "tracing",
 ]

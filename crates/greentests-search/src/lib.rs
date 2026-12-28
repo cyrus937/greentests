@@ -37,7 +37,8 @@ pub mod ranking;
 pub mod text_search;
 pub mod vector_store;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use greentests_core::models::{Language, SearchResult, Symbol};
 use greentests_core::{Config, GreenTestsError, Result};
@@ -52,7 +53,10 @@ use vector_store::VectorStore;
 /// This is the main public API. It manages both indexes and provides
 /// a single `search()` method that performs hybrid retrieval.
 pub struct SearchEngine {
-    vector_store: VectorStore,
+    vector_dir: PathBuf,
+    /// Loaded on first use: keyword searches do not need the vectors, which
+    /// are much larger than the rest.
+    vector_store: OnceLock<VectorStore>,
     text_index: TextIndex,
     hybrid: HybridSearcher,
 }
@@ -133,18 +137,14 @@ impl SearchEngine {
         let vector_dir = search_dir.join("vectors");
         let text_dir = search_dir.join("tantivy");
 
-        let vector_store = VectorStore::open(&vector_dir)?;
         let text_index = TextIndex::open(&text_dir)?;
         let hybrid = HybridSearcher::new();
 
-        info!(
-            vectors = vector_store.len(),
-            "Search engine opened at {}",
-            search_dir.display()
-        );
+        info!("Search engine opened at {}", search_dir.display());
 
         Ok(Self {
-            vector_store,
+            vector_dir,
+            vector_store: OnceLock::new(),
             text_index,
             hybrid,
         })
@@ -160,7 +160,7 @@ impl SearchEngine {
 
         // Add to vector store (if embedding is available)
         if let Some(vec) = embedding {
-            self.vector_store.add(symbol.id, vec)?;
+            self.vectors()?.add(symbol.id, vec)?;
         }
 
         Ok(())
@@ -185,11 +185,7 @@ impl SearchEngine {
         // Commit the text index after batch
         self.text_index.commit()?;
 
-        info!(
-            count = symbols.len(),
-            vectors = self.vector_store.len(),
-            "Batch indexed symbols"
-        );
+        info!(count = symbols.len(), "Batch indexed symbols");
 
         Ok(())
     }
@@ -228,7 +224,7 @@ impl SearchEngine {
 
         // Vector search (only if embedding is provided)
         let vector_results = if let Some(embedding) = query_embedding {
-            let results = self.vector_store.search(embedding, k)?;
+            let results = self.vectors()?.search(embedding, k)?;
             debug!(count = results.len(), "Vector results");
             results
         } else {
@@ -266,7 +262,7 @@ impl SearchEngine {
         embedding: &[f32],
         limit: usize,
     ) -> Result<Vec<vector_store::VectorMatch>> {
-        self.vector_store.search(embedding, limit)
+        self.vectors()?.search(embedding, limit)
     }
 
     /// Commit any pending writes to the text index.
@@ -276,14 +272,30 @@ impl SearchEngine {
 
     /// Clear all search indexes.
     pub fn clear(&mut self) -> Result<()> {
-        self.vector_store.clear()?;
+        self.vectors()?.clear()?;
         self.text_index.clear()?;
         Ok(())
     }
 
-    /// Number of vectors in the store.
-    pub fn vector_count(&self) -> usize {
-        self.vector_store.len()
+    /// Number of vectors in the store. Does not load them.
+    pub fn vector_count(&self) -> Result<usize> {
+        match self.vector_store.get() {
+            Some(store) => Ok(store.len()),
+            None => VectorStore::saved_count(&self.vector_dir),
+        }
+    }
+
+    fn vectors(&self) -> Result<&VectorStore> {
+        if let Some(store) = self.vector_store.get() {
+            return Ok(store);
+        }
+        let store = VectorStore::open(&self.vector_dir)?;
+        Ok(self.vector_store.get_or_init(|| store))
+    }
+
+    /// Number of symbols that match the words of a query, before any filter.
+    pub fn text_match_count(&self, query: &str) -> Result<usize> {
+        self.text_index.match_count(query)
     }
 
     /// Number of documents in the text index.

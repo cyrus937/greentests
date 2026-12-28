@@ -15,6 +15,7 @@
 //!   format for fast startup.
 
 use std::cmp::Reverse;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use greentests_core::retry::{is_file_in_use, retry_while};
@@ -355,6 +356,21 @@ impl VectorStore {
         );
 
         Ok(())
+    }
+
+    /// Number of vectors saved in the given directory, without loading them.
+    pub fn saved_count(dir: &Path) -> Result<usize> {
+        let path = dir.join("vectors.bin");
+        let file = match retry_while(is_file_in_use, || std::fs::File::open(&path)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            result => result?,
+        };
+        let mut reader = std::io::BufReader::new(file);
+        let mut length = [0; 4];
+        reader.read_exact(&mut length)?;
+        let header = reader.take(u32::from_le_bytes(length).into());
+        let header: StoreHeader = serde_json::from_reader(header)?;
+        Ok(header.count as usize)
     }
 
     /// Load the store from disk.

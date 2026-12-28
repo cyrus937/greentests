@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the project in the current directory.
 - Searches return up to `--limit` results when one file has many matches, and
   no longer hide symbols that share their name with one in another file.
+- Keyword searches no longer load the vectors, so they are faster and work even
+  if `vectors.bin` is damaged.
 - `index --clean` repairs a damaged search index. It also removes the vectors:
   run `greentests-ai embed` again if you use them.
 - A database error (full disk) while indexing keeps the old index.
