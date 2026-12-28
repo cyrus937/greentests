@@ -14,6 +14,7 @@ use greentests_core::models::{
     IndexStatus, Language, MatchSource, SearchResult, Symbol, SymbolKind,
 };
 use greentests_core::paths::with_forward_slashes;
+use greentests_core::retry::{is_file_in_use, retry_while};
 use greentests_core::{Config, GreenTestsError, Result};
 use greentests_indexer::store::IndexStore;
 use greentests_indexer::{IndexReport, Indexer};
@@ -125,12 +126,14 @@ impl Project {
 
         if clean {
             // Vectors refer to symbol identifiers that no longer exist.
-            remove_dir(&self.search_dir().join("vectors"))?;
+            // Keep the directory: searches may be opening it.
+            let vectors = self.search_dir().join("vectors").join("vectors.bin");
+            remove(|| std::fs::remove_file(&vectors))?;
         }
         let mut engine = match self.search_engine() {
             Err(error) if clean => {
                 tracing::warn!("{error}");
-                remove_dir(&self.search_dir())?;
+                remove(|| std::fs::remove_dir_all(self.search_dir()))?;
                 self.search_engine()?
             }
             result => result?,
@@ -281,8 +284,9 @@ impl Project {
     }
 }
 
-fn remove_dir(path: &Path) -> Result<()> {
-    match std::fs::remove_dir_all(path) {
+/// Run a removal; it is fine if there is nothing to remove.
+fn remove(operation: impl FnMut() -> std::io::Result<()>) -> Result<()> {
+    match retry_while(is_file_in_use, operation) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
@@ -484,9 +488,9 @@ mod tests {
                 }
                 incomplete
             });
-            let runs: Vec<_> = (0..20).map(|_| project.index(true)).collect();
+            let failed: Vec<_> = (0..20).filter_map(|_| project.index(true).err()).collect();
             done.store(true, Ordering::Relaxed);
-            assert!(runs.iter().all(|run| run.is_ok()));
+            assert!(failed.is_empty(), "{failed:?}");
             assert_eq!(reader.join().unwrap(), 0);
         });
     }
@@ -591,7 +595,11 @@ mod tests {
         };
         assert_eq!(project.symbols(&filter).unwrap().len(), 3);
         let query = SearchQuery::new("login").with_path_prefix("src\\");
-        assert_eq!(project.search(&query).unwrap().len(), 1);
+        let results = project.search(&query).unwrap();
+        assert_eq!(names(&results)[0], "login");
+        assert!(results
+            .iter()
+            .all(|r| r.symbol.file_path == Path::new("src/auth.py")));
     }
 
     #[test]

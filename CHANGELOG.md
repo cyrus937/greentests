@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The REST server searches and indexes with the same engine as the command line:
   same results, the two can index the same project, and a search index that
   could not be updated is reported instead of "Indexing complete".
+- On Windows, searching while the project is being indexed no longer fails with
+  "Access is denied".
 - A path that does not exist is an error. `index typo --clean` erased the index
   of the project in the current directory.
 - Searches return up to `--limit` results when one file has many matches, and

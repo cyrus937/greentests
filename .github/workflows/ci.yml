@@ -40,7 +40,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --no-fail-fast
 
       # The REST server is frozen, not abandoned: keep it linted and tested
       # (once, on Linux) so it does not rot while it is out of the default build.

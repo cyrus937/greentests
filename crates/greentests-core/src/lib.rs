@@ -13,6 +13,7 @@ pub mod error;
 pub mod models;
 pub mod paths;
 pub mod python_env;
+pub mod retry;
 
 pub use config::Config;
 pub use error::{GreenTestsError, Result};

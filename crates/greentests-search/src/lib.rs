@@ -31,6 +31,7 @@
 //! # }
 //! ```
 
+mod directory;
 pub mod hybrid;
 pub mod ranking;
 pub mod text_search;

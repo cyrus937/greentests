@@ -17,6 +17,7 @@
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
+use greentests_core::retry::{is_file_in_use, retry_while};
 use greentests_core::{GreenTestsError, Result};
 use ordered_float::OrderedFloat;
 use parking_lot::RwLock;
@@ -358,7 +359,7 @@ impl VectorStore {
 
     /// Load the store from disk.
     fn load_from_disk(path: &Path) -> Result<VectorStoreInner> {
-        let data = std::fs::read(path)?;
+        let data = retry_while(is_file_in_use, || std::fs::read(path))?;
         if data.len() < 4 {
             return Err(GreenTestsError::internal("Vector store file too small"));
         }

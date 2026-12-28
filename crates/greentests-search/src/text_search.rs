@@ -9,10 +9,13 @@ use std::path::Path;
 use greentests_core::models::{MatchSource, SearchResult, Symbol};
 use greentests_core::{GreenTestsError, Result};
 use tantivy::collector::TopDocs;
+use tantivy::directory::{Directory, MmapDirectory};
 use tantivy::query::QueryParser;
 use tantivy::schema::*;
-use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument};
+use tantivy::{Index, IndexReader, IndexSettings, IndexWriter, ReloadPolicy, TantivyDocument};
 use tracing::{debug, info};
+
+use crate::directory::SharedDirectory;
 
 /// Schema field names.
 const FIELD_ID: &str = "id";
@@ -61,11 +64,15 @@ impl TextIndex {
         let schema = Self::build_schema();
         let fields = Self::resolve_fields(&schema);
 
+        let directory = MmapDirectory::open(dir)
+            .map_err(|e| GreenTestsError::internal(format!("Failed to open text index: {e}")))?;
+        let directory: Box<dyn Directory> = Box::new(SharedDirectory(directory));
+
         let index = if dir.join("meta.json").exists() {
-            Index::open_in_dir(dir)
+            Index::open(directory)
                 .map_err(|e| GreenTestsError::internal(format!("Failed to open text index: {e}")))?
         } else {
-            Index::create_in_dir(dir, schema.clone()).map_err(|e| {
+            Index::create(directory, schema.clone(), IndexSettings::default()).map_err(|e| {
                 GreenTestsError::internal(format!("Failed to create text index: {e}"))
             })?
         };
