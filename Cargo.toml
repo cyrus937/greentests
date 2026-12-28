@@ -4,6 +4,7 @@ members = [
     "crates/greentests-core",
     "crates/greentests-indexer",
     "crates/greentests-search",
+    "crates/greentests-engine",
     "crates/greentests-server",
     "crates/greentests-cli",
     "crates/greentests-python",
@@ -15,6 +16,7 @@ default-members = [
     "crates/greentests-core",
     "crates/greentests-indexer",
     "crates/greentests-search",
+    "crates/greentests-engine",
     "crates/greentests-cli",
 ]
 
@@ -78,8 +80,15 @@ colored = "2.1"
 indicatif = "0.17"
 tabled = "0.16"
 
+# Canonical paths without the `\\?\` prefix on Windows
+dunce = "1"
+
+# File locks (std has them only since Rust 1.89)
+fs4 = "0.8"
+
 # Python bridge
-pyo3 = { version = "0.22", features = ["extension-module"] }
+# abi3: one wheel per platform works on every Python >= 3.10
+pyo3 = { version = "0.30", features = ["abi3-py310", "chrono"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled", "serde_json"] }

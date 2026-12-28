@@ -5,9 +5,8 @@
 
 use clap::Args;
 use colored::Colorize;
-use greentests_core::models::Language;
-use greentests_core::Config;
-use greentests_search::{ranking, SearchEngine, SearchQuery};
+use greentests_engine::{parse_language, Project};
+use greentests_search::{ranking, SearchQuery};
 
 #[derive(Args)]
 pub struct SearchArgs {
@@ -44,12 +43,7 @@ pub struct SearchArgs {
 }
 
 pub fn run(args: SearchArgs) -> anyhow::Result<()> {
-    let cwd = std::env::current_dir()?;
-    let (config, project_root) = Config::discover(&cwd)?;
-
-    let search_dir = project_root
-        .join(greentests_core::config::CONFIG_DIR)
-        .join("search");
+    let project = Project::discover(&std::env::current_dir()?)?;
 
     // Build search query
     let mut query = SearchQuery::new(&args.query)
@@ -57,9 +51,7 @@ pub fn run(args: SearchArgs) -> anyhow::Result<()> {
         .with_semantic_weight(args.semantic_weight);
 
     if let Some(ref lang) = args.language {
-        if let Some(l) = parse_language(lang) {
-            query = query.with_language(l);
-        }
+        query = query.with_language(parse_language(lang)?);
     }
 
     if let Some(ref kind) = args.kind {
@@ -70,81 +62,7 @@ pub fn run(args: SearchArgs) -> anyhow::Result<()> {
         query = query.with_path_prefix(path.clone());
     }
 
-    // Try the search engine first (tantivy + vectors)
-    let mut results = if search_dir.join("tantivy").exists() {
-        let engine = SearchEngine::open(&search_dir, &config)?;
-
-        // TODO: compute query embedding via Python bridge and pass it here
-        // For now, text-only search
-        let mut res = engine.search(&query, None)?;
-
-        // Apply re-ranking pipeline
-        ranking::rerank(&mut res);
-        apply_query_match_boost(&mut res, &args.query);
-        // Sort by score after reranking
-        res.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        ranking::deduplicate(&mut res);
-        ranking::diversify(&mut res, 5);
-        res.truncate(args.limit);
-        res
-    } else {
-        Vec::new()
-    };
-
-    // Fallback to SQLite index if the search engine is empty
-    if results.is_empty() {
-        let indexer = greentests_indexer::Indexer::new(config.clone(), &project_root)?;
-        let all_symbols = indexer.all_symbols()?;
-
-        let query_lower = args.query.to_lowercase();
-        let mut fallback: Vec<_> = all_symbols
-            .into_iter()
-            .filter(|sym| {
-                sym.name.to_lowercase().contains(&query_lower)
-                    || sym.qualified_name.to_lowercase().contains(&query_lower)
-                    || sym
-                        .docstring
-                        .as_ref()
-                        .map(|d| d.to_lowercase().contains(&query_lower))
-                        .unwrap_or(false)
-                    || sym.source.to_lowercase().contains(&query_lower)
-            })
-            .filter(|sym| {
-                if let Some(ref lang) = args.language {
-                    sym.language.to_string() == lang.to_lowercase()
-                } else {
-                    true
-                }
-            })
-            .filter(|sym| {
-                if let Some(ref kind) = args.kind {
-                    sym.kind.to_string() == kind.to_lowercase()
-                } else {
-                    true
-                }
-            })
-            .map(|sym| greentests_core::models::SearchResult {
-                symbol: sym,
-                score: 0.5,
-                match_source: greentests_core::models::MatchSource::FullText,
-            })
-            .collect();
-
-        ranking::rerank(&mut fallback);
-        apply_query_match_boost(&mut fallback, &args.query);
-        // Sort by score after reranking
-        fallback.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        fallback.truncate(args.limit);
-        results = fallback;
-    }
+    let results = project.search(&query)?;
 
     // Output
     if args.format == "json" {
@@ -229,39 +147,4 @@ pub fn run(args: SearchArgs) -> anyhow::Result<()> {
     }
 
     Ok(())
-}
-
-fn apply_query_match_boost(results: &mut [greentests_core::models::SearchResult], query: &str) {
-    let query_lower = query.to_lowercase();
-
-    for result in results.iter_mut() {
-        let name = result.symbol.name.to_lowercase();
-        let qualified = result.symbol.qualified_name.to_lowercase();
-
-        let multiplier = if name == query_lower || qualified == query_lower {
-            3.0
-        } else if qualified.ends_with(&format!(".{query_lower}")) {
-            2.5
-        } else if name.starts_with(&query_lower) {
-            1.8
-        } else if name.contains(&query_lower) || qualified.contains(&query_lower) {
-            1.2
-        } else {
-            1.0
-        };
-
-        result.score *= multiplier;
-    }
-}
-
-fn parse_language(s: &str) -> Option<Language> {
-    Language::from_extension(s).or_else(|| match s.to_lowercase().as_str() {
-        "python" => Some(Language::Python),
-        "javascript" | "js" => Some(Language::JavaScript),
-        "typescript" | "ts" => Some(Language::TypeScript),
-        "rust" => Some(Language::Rust),
-        "java" => Some(Language::Java),
-        "go" => Some(Language::Go),
-        _ => None,
-    })
 }

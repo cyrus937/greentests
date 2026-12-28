@@ -1,159 +1,350 @@
-//! Python bindings for the GreenTests Rust engine.
+//! Python bindings for the GreenTests engine, imported as
+//! `greentests_core._native` and re-exported by the `greentests_core` package.
 //!
-//! This crate compiles into a native Python extension module called
-//! `greentests_rust`.  Python code can do:
-//!
-//! ```python
-//! import greentests_rust
-//!
-//! index = greentests_rust.index_project("/path/to/project")
-//! results = greentests_rust.parse_source(source_code, "main.py", "python")
-//! ```
+//! The logic lives in `greentests-engine`; this crate only converts types and
+//! errors. Signatures are documented in `python/greentests_core/_native.pyi`:
+//! keep both in sync (`stubtest` checks it in CI).
 
 use std::path::PathBuf;
 
-use pyo3::exceptions::PyRuntimeError;
+use chrono::{DateTime, Utc};
+use greentests_core::models::{self, Language, MatchSource, SymbolKind, Visibility};
+use greentests_core::GreenTestsError as EngineError;
+use greentests_engine::{parse_language, Project, SymbolFilter};
+use greentests_search::SearchQuery;
+use pyo3::exceptions::{PyException, PyFileNotFoundError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 
-use greentests_core::models::Language;
-use greentests_core::Config;
-use greentests_indexer::{self, Indexer, Parser};
+const MAX_LIMIT: usize = 1000;
 
-// ─── Helpers ────────────────────────────────────────────────────────
+// ── Errors ───────────────────────────────────────────────────────────
 
-/// Convert a GreenTestsError into a Python RuntimeError.
-fn to_py_err(e: greentests_core::GreenTestsError) -> PyErr {
-    PyRuntimeError::new_err(e.to_string())
+pyo3::create_exception!(
+    greentests_core,
+    GreenTestsError,
+    PyException,
+    "Base class of the errors raised by the engine."
+);
+pyo3::create_exception!(
+    greentests_core,
+    ConfigError,
+    GreenTestsError,
+    "The configuration file is invalid."
+);
+pyo3::create_exception!(
+    greentests_core,
+    ProjectNotFoundError,
+    GreenTestsError,
+    "No `.greentests/` directory in the given path or its parents."
+);
+pyo3::create_exception!(
+    greentests_core,
+    IndexNotReadyError,
+    GreenTestsError,
+    "The project was never indexed."
+);
+
+fn to_py_err(error: EngineError) -> PyErr {
+    let message = error.to_string();
+    match error {
+        EngineError::ConfigNotFound { .. } => ProjectNotFoundError::new_err(message),
+        EngineError::ConfigInvalid { .. } | EngineError::ConfigParse { .. } => {
+            ConfigError::new_err(message)
+        }
+        EngineError::FileNotFound { .. } => PyFileNotFoundError::new_err(message),
+        EngineError::IndexNotReady => IndexNotReadyError::new_err(message),
+        EngineError::EmptyQuery | EngineError::UnsupportedLanguage { .. } => {
+            PyValueError::new_err(message)
+        }
+        // Becomes the matching OSError, e.g. FileNotFoundError
+        EngineError::Io { source } => source.into(),
+        _ => GreenTestsError::new_err(message),
+    }
 }
 
-/// Serialize a serde-compatible value to a Python dict.
-#[allow(unused)]
-fn to_py_dict(py: Python<'_>, value: &impl serde::Serialize) -> PyResult<Py<PyDict>> {
-    let json = serde_json::to_string(value)
-        .map_err(|e| PyRuntimeError::new_err(format!("serialization error: {e}")))?;
-    let dict: Py<PyDict> = py
-        .import("json")?
-        .call_method1("loads", (json,))?
-        .extract()?;
-    Ok(dict)
+// ── Types ────────────────────────────────────────────────────────────
+
+#[pyclass(frozen, get_all, module = "greentests_core")]
+struct Symbol {
+    id: String,
+    name: String,
+    qualified_name: String,
+    kind: String,
+    language: String,
+    file_path: String,
+    start_line: usize,
+    end_line: usize,
+    source: String,
+    signature: Option<String>,
+    docstring: Option<String>,
+    dependencies: Vec<String>,
+    parent: Option<String>,
+    visibility: &'static str,
+    content_hash: String,
 }
 
-// ─── Exported Functions ─────────────────────────────────────────────
+impl From<models::Symbol> for Symbol {
+    fn from(symbol: models::Symbol) -> Self {
+        Self {
+            id: symbol.id.to_string(),
+            name: symbol.name,
+            qualified_name: symbol.qualified_name,
+            kind: symbol.kind.to_string(),
+            language: symbol.language.to_string(),
+            file_path: symbol.file_path.to_string_lossy().into_owned(),
+            start_line: symbol.start_line,
+            end_line: symbol.end_line,
+            source: symbol.source,
+            signature: symbol.signature,
+            docstring: symbol.docstring,
+            dependencies: symbol.dependencies,
+            parent: symbol.parent,
+            visibility: match symbol.visibility {
+                Visibility::Public => "public",
+                Visibility::Private => "private",
+                Visibility::Protected => "protected",
+                Visibility::Internal => "internal",
+            },
+            content_hash: symbol.content_hash,
+        }
+    }
+}
 
-/// Parse a single source file and return extracted symbols as a list
-/// of dicts.
-///
-/// Args:
-///     source: The raw source code as a string.
-///     file_path: Relative file path (used in symbol IDs).
-///     language: Language name ("python", "rust", "javascript", etc).
-///
-/// Returns:
-///     A list of symbol dicts, each containing: name, kind, file_path,
-///     line_start, line_end, body, signature, doc, dependencies, id.
+#[pymethods]
+impl Symbol {
+    fn __repr__(&self) -> String {
+        format!(
+            "<Symbol {} {} ({}:{})>",
+            self.kind, self.qualified_name, self.file_path, self.start_line
+        )
+    }
+}
+
+#[pyclass(frozen, get_all, module = "greentests_core")]
+struct SearchResult {
+    symbol: Py<Symbol>,
+    score: f64,
+    match_source: &'static str,
+}
+
+#[pymethods]
+impl SearchResult {
+    fn __repr__(&self) -> String {
+        let symbol = self.symbol.get();
+        format!("<SearchResult {} {:.4}>", symbol.qualified_name, self.score)
+    }
+}
+
+#[pyclass(frozen, get_all, module = "greentests_core")]
+struct IndexReport {
+    files_indexed: usize,
+    files_skipped: usize,
+    files_failed: usize,
+    symbols_extracted: usize,
+    errors: Vec<(String, String)>,
+}
+
+#[pymethods]
+impl IndexReport {
+    fn __repr__(&self) -> String {
+        format!(
+            "<IndexReport files={} skipped={} failed={} symbols={}>",
+            self.files_indexed, self.files_skipped, self.files_failed, self.symbols_extracted
+        )
+    }
+}
+
+#[pyclass(frozen, get_all, module = "greentests_core")]
+struct IndexStatus {
+    root: String,
+    file_count: usize,
+    symbol_count: usize,
+    embedding_count: usize,
+    languages: Vec<String>,
+    last_indexed: Option<DateTime<Utc>>,
+}
+
+#[pymethods]
+impl IndexStatus {
+    fn __repr__(&self) -> String {
+        format!(
+            "<IndexStatus files={} symbols={}>",
+            self.file_count, self.symbol_count
+        )
+    }
+}
+
+// ── Functions ────────────────────────────────────────────────────────
+
+// The GIL is released (`py.detach`) while the engine works, so other Python
+// threads keep running.
+
 #[pyfunction]
-fn parse_source(
+#[pyo3(signature = (root, *, name=None, languages=None))]
+fn init(
     py: Python<'_>,
-    source: &str,
-    file_path: &str,
-    language: &str,
-) -> PyResult<PyObject> {
-    let lang = parse_language(language)?;
-    let path = PathBuf::from(file_path);
-    let mut parser = Parser::new().map_err(to_py_err)?;
-    let symbols = parser
-        .parse_and_extract(source, lang, &path)
-        .map_err(to_py_err)?;
-
-    let json =
-        serde_json::to_string(&symbols).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-    let result = py.import("json")?.call_method1("loads", (json,))?;
-    Ok(result.into())
+    root: PathBuf,
+    name: Option<String>,
+    languages: Option<Vec<String>>,
+) -> PyResult<String> {
+    py.detach(|| Project::init(&root, name.as_deref(), languages.as_deref()))
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(to_py_err)
 }
 
-/// Index an entire project directory and return the index as a dict.
-///
-/// Args:
-///     root: Path to the project root.
-///     config_path: Optional path to a TOML config file.
-///
-/// Returns:
-///     A dict with keys: symbols, files, stats, graph_edges.
 #[pyfunction]
-#[pyo3(signature = (root, config_path=None))]
-fn index_project(py: Python<'_>, root: &str, config_path: Option<&str>) -> PyResult<PyObject> {
-    let root_path = PathBuf::from(root);
-
-    let config = match config_path {
-        Some(cp) => Config::load(&PathBuf::from(cp)).map_err(to_py_err)?,
-        None => Config::default(),
-    };
-
-    let mut indexer = Indexer::new(config, &root_path).map_err(to_py_err)?;
-    let report = indexer.index_full().map_err(to_py_err)?;
-
-    // Build a serializable summary.
-    let summary = serde_json::json!({
-        "root": root,
-        "files_indexed": report.files_indexed,
-        "files_skipped": report.files_skipped,
-        "files_failed": report.files_failed,
-        "symbols_extracted": report.symbols_extracted,
-        "errors": report.errors.iter().map(|(p, e)| {
-            serde_json::json!({"path": p.to_string_lossy(), "error": e})
-        }).collect::<Vec<_>>(),
+#[pyo3(signature = (path, *, clean=false))]
+fn index(py: Python<'_>, path: PathBuf, clean: bool) -> PyResult<IndexReport> {
+    // Run the Python signal handlers while waiting for another run, so that
+    // Ctrl+C works.
+    let mut raised = None;
+    let result = py.detach(|| {
+        Project::discover(&path)?.index_unless(clean, || {
+            raised = Python::attach(|py| py.check_signals()).err();
+            raised.is_some()
+        })
     });
-
-    let json =
-        serde_json::to_string(&summary).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-    let result = py.import("json")?.call_method1("loads", (json,))?;
-    Ok(result.into())
+    if let Some(exception) = raised {
+        return Err(exception);
+    }
+    let report = result.map_err(to_py_err)?.report;
+    Ok(IndexReport {
+        files_indexed: report.files_indexed,
+        files_skipped: report.files_skipped,
+        files_failed: report.files_failed,
+        symbols_extracted: report.symbols_extracted,
+        errors: report
+            .errors
+            .into_iter()
+            .map(|(path, message)| (path.to_string_lossy().into_owned(), message))
+            .collect(),
+    })
 }
 
-/// Return a list of supported language names.
+#[pyfunction]
+#[pyo3(signature = (path, query, *, limit=10, language=None, kind=None, path_prefix=None))]
+fn search(
+    py: Python<'_>,
+    path: PathBuf,
+    query: &str,
+    limit: usize,
+    language: Option<&str>,
+    kind: Option<&str>,
+    path_prefix: Option<String>,
+) -> PyResult<Vec<SearchResult>> {
+    if !(1..=MAX_LIMIT).contains(&limit) {
+        return Err(PyValueError::new_err(format!(
+            "limit must be between 1 and {MAX_LIMIT} (got {limit})"
+        )));
+    }
+    let filter = symbol_filter(language, kind, path_prefix)?;
+    let mut request = SearchQuery::new(query).with_limit(limit);
+    request.language = filter.language;
+    request.kind_filter = filter.kind.map(|kind| kind.to_string());
+    request.path_prefix = filter.path_prefix;
+
+    py.detach(|| Project::discover(&path)?.search(&request))
+        .map_err(to_py_err)?
+        .into_iter()
+        .map(|result| {
+            Ok(SearchResult {
+                symbol: Py::new(py, Symbol::from(result.symbol))?,
+                score: result.score,
+                match_source: match result.match_source {
+                    MatchSource::Semantic => "semantic",
+                    MatchSource::FullText => "full_text",
+                    MatchSource::Hybrid => "hybrid",
+                },
+            })
+        })
+        .collect()
+}
+
+#[pyfunction]
+#[pyo3(signature = (path, *, language=None, kind=None, path_prefix=None))]
+fn symbols(
+    py: Python<'_>,
+    path: PathBuf,
+    language: Option<&str>,
+    kind: Option<&str>,
+    path_prefix: Option<String>,
+) -> PyResult<Vec<Symbol>> {
+    let filter = symbol_filter(language, kind, path_prefix)?;
+    let symbols = py
+        .detach(|| Project::discover(&path)?.symbols(&filter))
+        .map_err(to_py_err)?;
+    Ok(symbols.into_iter().map(Symbol::from).collect())
+}
+
+#[pyfunction]
+fn status(py: Python<'_>, path: PathBuf) -> PyResult<IndexStatus> {
+    let (root, status) = py
+        .detach(|| {
+            let project = Project::discover(&path)?;
+            Ok((project.root().to_path_buf(), project.status()?))
+        })
+        .map_err(to_py_err)?;
+    Ok(IndexStatus {
+        root: root.to_string_lossy().into_owned(),
+        file_count: status.file_count,
+        symbol_count: status.symbol_count,
+        embedding_count: status.embedding_count,
+        languages: status.languages.iter().map(Language::to_string).collect(),
+        last_indexed: status.last_indexed,
+    })
+}
+
 #[pyfunction]
 fn supported_languages() -> Vec<String> {
     greentests_indexer::languages::supported_languages()
         .into_iter()
-        .map(|l| l.to_string())
+        .map(|language| language.to_string())
         .collect()
 }
 
-/// Compute the SHA-256 hash of a string.
-#[pyfunction]
-fn content_hash(data: &str) -> String {
-    greentests_indexer::compute_hash(data)
+fn symbol_filter(
+    language: Option<&str>,
+    kind: Option<&str>,
+    path_prefix: Option<String>,
+) -> PyResult<SymbolFilter> {
+    let kind = kind
+        .map(|name| {
+            SymbolKind::from_name(name).ok_or_else(|| {
+                let valid = SymbolKind::ALL.map(|kind| kind.to_string()).join(", ");
+                PyValueError::new_err(format!("Unknown symbol kind: {name}. Valid: {valid}"))
+            })
+        })
+        .transpose()?;
+    Ok(SymbolFilter {
+        language: language
+            .map(parse_language)
+            .transpose()
+            .map_err(to_py_err)?,
+        kind,
+        path_prefix,
+    })
 }
-
-// ─── Module Registration ────────────────────────────────────────────
 
 #[pymodule]
-fn greentests_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(parse_source, m)?)?;
-    m.add_function(wrap_pyfunction!(index_project, m)?)?;
-    m.add_function(wrap_pyfunction!(supported_languages, m)?)?;
-    m.add_function(wrap_pyfunction!(content_hash, m)?)?;
-
-    // Expose version info.
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
-
+    m.add("GreenTestsError", py.get_type::<GreenTestsError>())?;
+    m.add("ConfigError", py.get_type::<ConfigError>())?;
+    m.add(
+        "ProjectNotFoundError",
+        py.get_type::<ProjectNotFoundError>(),
+    )?;
+    m.add("IndexNotReadyError", py.get_type::<IndexNotReadyError>())?;
+    m.add_class::<Symbol>()?;
+    m.add_class::<SearchResult>()?;
+    m.add_class::<IndexReport>()?;
+    m.add_class::<IndexStatus>()?;
+    m.add_function(wrap_pyfunction!(init, m)?)?;
+    m.add_function(wrap_pyfunction!(index, m)?)?;
+    m.add_function(wrap_pyfunction!(search, m)?)?;
+    m.add_function(wrap_pyfunction!(symbols, m)?)?;
+    m.add_function(wrap_pyfunction!(status, m)?)?;
+    m.add_function(wrap_pyfunction!(supported_languages, m)?)?;
     Ok(())
-}
-
-// ─── Utilities ──────────────────────────────────────────────────────
-
-fn parse_language(name: &str) -> PyResult<Language> {
-    match name.to_lowercase().as_str() {
-        "python" | "py" => Ok(Language::Python),
-        "rust" | "rs" => Ok(Language::Rust),
-        "javascript" | "js" => Ok(Language::JavaScript),
-        "typescript" | "ts" => Ok(Language::TypeScript),
-        "java" => Ok(Language::Java),
-        "go" => Ok(Language::Go),
-        "csharp" | "cs" | "c#" => Ok(Language::CSharp),
-        _ => Err(PyRuntimeError::new_err(format!(
-            "unsupported language: {name}"
-        ))),
-    }
 }

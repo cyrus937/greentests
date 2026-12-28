@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`greentests-core`** Python package (not published yet): the Rust engine as
+  a typed module with `init`, `index`, `search`, `symbols` and `status`. One
+  abi3 wheel per platform covers Python 3.10 and newer, without a Rust toolchain.
+- `greentests-engine` crate: project-level operations shared by the command
+  line and the Python package, so both return the same results.
+
 ### Changed
 - **Breaking:** the project is renamed from TestForge to **GreenTests**, because
   `testforge` is taken on PyPI. The command is now `greentests` (and
@@ -43,6 +50,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimum Rust version is 1.80. Lighter `dev` profile (line tables only).
 
 ### Fixed
+- Re-indexing a changed file no longer leaves its old symbols in the search
+  index.
+- `greentests ci` updates the search index too, and `greentests index` rebuilds
+  it whenever it does not match the symbol database, e.g. after an interrupted
+  run. Deleted code could stay searchable until `index --clean`.
+- Indexing is atomic: searches use the old index until the new one is ready,
+  and an interrupted `index --clean` no longer leaves an empty index. Two
+  `index` runs on the same project wait for each other instead of failing.
+- The REST server searches and indexes with the same engine as the command line:
+  same results, the two can index the same project, and a search index that
+  could not be updated is reported instead of "Indexing complete".
+- On Windows, searching while the project is being indexed no longer fails with
+  "Access is denied".
+- A path that does not exist is an error. `index typo --clean` erased the index
+  of the project in the current directory.
+- Searches return up to `--limit` results when one file has many matches, and
+  no longer hide symbols that share their name with one in another file.
+- Keyword searches no longer load the vectors, so they are faster and work even
+  if `vectors.bin` is damaged.
+- `index --clean` repairs a damaged search index. It also removes the vectors:
+  run `greentests-ai embed` again if you use them.
+- A database error (full disk) while indexing keeps the old index.
+- Searching a project that was never indexed is always an error; it could look
+  like an empty result after `gen-tests` or a failed `index`.
+- Several searches can run at the same time: searching no longer takes the
+  write lock of the index.
+- Search filters (`--language`, `--kind`, `--path`) look beyond the best-ranked
+  results instead of missing matches ranked lower.
+- On Windows, indexed paths use `/`, so path filters behave as on other
+  platforms, and project paths no longer start with `\\?\`. Run
+  `greentests index --clean` once on an existing Windows index, otherwise files
+  in subfolders are listed twice.
 - The docs no longer list `TESTFORGE_LOG`, which was never read; use `RUST_LOG`.
 - Clone and install URLs point to the project's actual GitHub repository.
 - Search queries containing query-syntax characters (`login(`, `a:b`, `"`)

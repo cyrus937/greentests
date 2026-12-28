@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use colored::Colorize;
-use greentests_core::Config;
+use greentests_engine::Project;
 
 #[derive(Args)]
 pub struct InitArgs {
@@ -30,14 +30,7 @@ pub fn run(args: InitArgs) -> anyhow::Result<()> {
         root.display()
     );
 
-    let config_path = Config::init(&root, args.name.as_deref())?;
-
-    // If languages were specified, update the config
-    if let Some(languages) = args.languages {
-        let mut config = Config::load(&config_path)?;
-        config.project.languages = languages;
-        config.save(&config_path)?;
-    }
+    Project::init(&root, args.name.as_deref(), args.languages.as_deref())?;
 
     println!();
     println!("  {} Created .greentests/config.toml", "✓".green().bold());

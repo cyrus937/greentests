@@ -11,8 +11,9 @@ use std::time::Instant;
 use clap::Args;
 use colored::Colorize;
 use greentests_core::models::SymbolKind;
-use greentests_core::{python_env, Config};
-use greentests_indexer::Indexer;
+use greentests_core::paths::with_forward_slashes;
+use greentests_core::python_env;
+use greentests_engine::{Project, SymbolFilter};
 
 #[derive(Args)]
 pub struct GenTestsArgs {
@@ -68,11 +69,12 @@ pub struct GenTestsArgs {
 pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
     let start = Instant::now();
     let cwd = std::env::current_dir()?;
-    let (config, project_root) = Config::discover(&cwd)?;
-    let indexer = Indexer::new(config.clone(), &project_root)?;
+    let project = Project::discover(&cwd)?;
+    let config = project.config().clone();
+    let project_root = project.root().to_path_buf();
 
     // Resolve target symbols
-    let symbols = resolve_targets(&args, &indexer)?;
+    let symbols = resolve_targets(&args, &project)?;
 
     if symbols.is_empty() {
         println!(
@@ -329,10 +331,10 @@ pub fn run(args: GenTestsArgs) -> anyhow::Result<()> {
 /// Resolve the target argument into a list of symbols.
 fn resolve_targets(
     args: &GenTestsArgs,
-    indexer: &Indexer,
+    project: &Project,
 ) -> anyhow::Result<Vec<greentests_core::models::Symbol>> {
-    let all = indexer.all_symbols()?;
-    let target = &args.target;
+    let all = project.symbols(&SymbolFilter::default())?;
+    let target = &with_forward_slashes(&args.target);
 
     // Normalize the target path (strip leading ./)
     let normalized_target = target.strip_prefix("./").unwrap_or(target).to_string();
@@ -355,7 +357,7 @@ fn resolve_targets(
             .collect();
 
         if matches.is_empty() {
-            print_diagnostic(&normalized_target, indexer);
+            print_diagnostic(&normalized_target, project);
         }
 
         return Ok(matches);
@@ -376,7 +378,7 @@ fn resolve_targets(
                 .collect();
 
             if matches.is_empty() {
-                print_diagnostic(&normalized_target, indexer);
+                print_diagnostic(&normalized_target, project);
             }
             return Ok(matches);
         }
@@ -389,7 +391,7 @@ fn resolve_targets(
             .collect();
 
         if matches.is_empty() {
-            print_diagnostic(&normalized_target, indexer);
+            print_diagnostic(&normalized_target, project);
         }
 
         return Ok(matches);
@@ -409,7 +411,7 @@ fn resolve_targets(
         .collect();
 
     if matches.is_empty() {
-        print_diagnostic(&normalized_target, indexer);
+        print_diagnostic(&normalized_target, project);
     }
 
     Ok(matches)
@@ -477,8 +479,8 @@ fn is_testable_relaxed(sym: &greentests_core::models::Symbol) -> bool {
 /// - Are there any indexed files at all?
 /// - Is the file indexed but with no matching symbols?
 /// - Did the path not match any indexed file?
-fn print_diagnostic(target: &str, indexer: &Indexer) {
-    let all = match indexer.all_symbols() {
+fn print_diagnostic(target: &str, project: &Project) {
+    let all = match project.symbols(&SymbolFilter::default()) {
         Ok(s) => s,
         Err(_) => return,
     };

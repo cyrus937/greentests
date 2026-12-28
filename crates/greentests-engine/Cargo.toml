@@ -1,0 +1,21 @@
+[package]
+name = "greentests-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Project-level API (init, index, search, symbols, status) shared by the CLI and the Python bindings"
+
+[dependencies]
+greentests-core = { path = "../greentests-core" }
+greentests-indexer = { path = "../greentests-indexer" }
+greentests-search = { path = "../greentests-search" }
+
+dunce.workspace = true
+fs4.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+tempfile = "3.14"

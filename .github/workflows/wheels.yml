@@ -1,0 +1,144 @@
+name: Wheels
+
+# Builds the `greentests-core` Python package. Nothing is published to PyPI.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.*"
+      - ".github/workflows/wheels.yml"
+  workflow_call: # from release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64, manylinux: "2014" }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64, manylinux: "2014" }
+          - { name: musl-x86_64, os: ubuntu-latest, target: x86_64, manylinux: musllinux_1_2 }
+          - { name: musl-aarch64, os: ubuntu-24.04-arm, target: aarch64, manylinux: musllinux_1_2 }
+          - { name: macos-arm64, os: macos-latest, target: aarch64 }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64 }
+          - { name: windows-x64, os: windows-latest, target: x64 }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --out dist --manifest-path crates/greentests-python/Cargo.toml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: greentests-core-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # One abi3 wheel serves every Python version: test the oldest and the newest.
+  test:
+    name: Test (${{ matrix.name }}, Python ${{ matrix.python }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [linux-aarch64, macos-arm64, windows-x64]
+        python: ["3.10", "3.14"]
+        include:
+          - { name: linux-aarch64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: greentests-core-${{ matrix.name }}
+          path: dist
+
+      - name: Install the wheel
+        run: |
+          pip install pytest
+          pip install --no-index --find-links dist greentests-core
+
+      - name: Run tests
+        run: pytest crates/greentests-python/tests -v
+
+  # The official Python images have no Rust toolchain.
+  test-container:
+    name: Test without Rust (${{ matrix.image }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, image: "python:3.10-slim" }
+          - { name: linux-x86_64, image: "python:3.14-slim" }
+          - { name: musl-x86_64, image: "python:3.14-alpine" }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: greentests-core-${{ matrix.name }}
+          path: dist
+
+      - name: Install and test in the container
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src ${{ matrix.image }} sh -c '
+            set -e
+            if command -v cargo; then echo "Rust found in the image"; exit 1; fi
+            pip install pytest
+            pip install --no-index --find-links dist greentests-core
+            pytest crates/greentests-python/tests -v
+          '
+
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist --manifest-path crates/greentests-python/Cargo.toml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install from the sdist and test
+        run: |
+          pip install pytest dist/*.tar.gz
+          pytest crates/greentests-python/tests -v
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: greentests-core-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error

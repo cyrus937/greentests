@@ -8,11 +8,14 @@ use std::path::Path;
 
 use greentests_core::models::{MatchSource, SearchResult, Symbol};
 use greentests_core::{GreenTestsError, Result};
-use tantivy::collector::TopDocs;
-use tantivy::query::QueryParser;
+use tantivy::collector::{Count, TopDocs};
+use tantivy::directory::{Directory, MmapDirectory};
+use tantivy::query::{Query, QueryParser};
 use tantivy::schema::*;
-use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument};
+use tantivy::{Index, IndexReader, IndexSettings, IndexWriter, ReloadPolicy, TantivyDocument};
 use tracing::{debug, info};
+
+use crate::directory::SharedDirectory;
 
 /// Schema field names.
 const FIELD_ID: &str = "id";
@@ -30,6 +33,8 @@ const FIELD_SYMBOL_JSON: &str = "symbol_json";
 pub struct TextIndex {
     index: Index,
     reader: IndexReader,
+    /// Created on first write: it holds an exclusive lock on the directory,
+    /// which searches must not take.
     writer: Option<IndexWriter>,
     #[allow(dead_code)]
     schema: Schema,
@@ -59,31 +64,32 @@ impl TextIndex {
         let schema = Self::build_schema();
         let fields = Self::resolve_fields(&schema);
 
+        let directory = MmapDirectory::open(dir)
+            .map_err(|e| GreenTestsError::internal(format!("Failed to open text index: {e}")))?;
+        let directory: Box<dyn Directory> = Box::new(SharedDirectory(directory));
+
         let index = if dir.join("meta.json").exists() {
-            Index::open_in_dir(dir)
+            Index::open(directory)
                 .map_err(|e| GreenTestsError::internal(format!("Failed to open text index: {e}")))?
         } else {
-            Index::create_in_dir(dir, schema.clone()).map_err(|e| {
+            Index::create(directory, schema.clone(), IndexSettings::default()).map_err(|e| {
                 GreenTestsError::internal(format!("Failed to create text index: {e}"))
             })?
         };
 
         let reader = index
             .reader_builder()
-            .reload_policy(ReloadPolicy::OnCommitWithDelay)
+            // Watching the directory would start a thread for each opened index
+            .reload_policy(ReloadPolicy::Manual)
             .try_into()
             .map_err(|e| GreenTestsError::internal(format!("Failed to create reader: {e}")))?;
-
-        let writer = index
-            .writer(50_000_000) // 50 MB buffer
-            .map_err(|e| GreenTestsError::internal(format!("Failed to create writer: {e}")))?;
 
         info!("Text index opened at {}", dir.display());
 
         Ok(Self {
             index,
             reader,
-            writer: Some(writer),
+            writer: None,
             schema,
             fields,
         })
@@ -138,20 +144,66 @@ impl TextIndex {
         }
     }
 
+    /// The index writer, created on first use.
+    fn writer(&mut self) -> Result<&mut IndexWriter> {
+        if self.writer.is_none() {
+            let writer = self
+                .index
+                .writer(50_000_000) // 50 MB buffer
+                .map_err(|e| GreenTestsError::internal(format!("Failed to create writer: {e}")))?;
+            self.writer = Some(writer);
+        }
+        Ok(self.writer.as_mut().expect("writer was just created"))
+    }
+
+    /// Replace the whole content of the index with `symbols`.
+    ///
+    /// Everything is committed at once: searches see either the old content
+    /// or the new one. `generation` identifies this content, see
+    /// [`generation()`](Self::generation).
+    pub fn rebuild(&mut self, symbols: &[Symbol], generation: &str) -> Result<()> {
+        self.writer()?
+            .delete_all_documents()
+            .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
+        for symbol in symbols {
+            self.add_symbol(symbol)?;
+        }
+
+        let commit_error = |e| GreenTestsError::internal(format!("Commit failed: {e}"));
+        let mut commit = self.writer()?.prepare_commit().map_err(commit_error)?;
+        commit.set_payload(generation);
+        commit.commit().map_err(commit_error)?;
+        self.reload()
+    }
+
+    /// The identifier given to the last [`rebuild()`](Self::rebuild), or `None`
+    /// if the content was changed in another way since.
+    pub fn generation(&self) -> Result<Option<String>> {
+        let metas = self
+            .index
+            .load_metas()
+            .map_err(|e| GreenTestsError::internal(format!("Failed to read text index: {e}")))?;
+        Ok(metas.payload)
+    }
+
+    fn reload(&self) -> Result<()> {
+        self.reader
+            .reload()
+            .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))
+    }
+
     /// Add a symbol to the text index.
     ///
     /// The document is buffered in memory until [`commit()`] is called.
     pub fn add_symbol(&mut self, symbol: &Symbol) -> Result<()> {
-        let writer = self
-            .writer
-            .as_mut()
-            .ok_or_else(|| GreenTestsError::internal("Text index writer not available"))?;
+        let id_field = self.fields.id;
+        let writer = self.writer()?;
 
         let symbol_json = serde_json::to_string(symbol)
             .map_err(|e| GreenTestsError::internal(format!("Failed to serialize symbol: {e}")))?;
 
         // Delete existing document with same ID (for updates)
-        let id_term = tantivy::Term::from_field_text(self.fields.id, &symbol.id.to_string());
+        let id_term = tantivy::Term::from_field_text(id_field, &symbol.id.to_string());
         writer.delete_term(id_term);
 
         let mut doc = TantivyDocument::default();
@@ -171,7 +223,7 @@ impl TextIndex {
         doc.add_text(self.fields.source, &symbol.source);
         doc.add_text(self.fields.symbol_json, &symbol_json);
 
-        writer
+        self.writer()?
             .add_document(doc)
             .map_err(|e| GreenTestsError::internal(format!("Failed to add document: {e}")))?;
 
@@ -184,9 +236,7 @@ impl TextIndex {
             writer
                 .commit()
                 .map_err(|e| GreenTestsError::internal(format!("Commit failed: {e}")))?;
-            self.reader
-                .reload()
-                .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))?;
+            self.reload()?;
         }
         Ok(())
     }
@@ -201,34 +251,10 @@ impl TextIndex {
     /// [`sanitize_query`]), so `login(` or `user:login` search for `login` and
     /// `user login` instead of failing or silently matching nothing.
     pub fn search(&self, query_str: &str, limit: usize) -> Result<Vec<SearchResult>> {
-        let normalized_query = sanitize_query(query_str);
-        if normalized_query.is_empty() {
+        let Some(query) = self.parse_query(query_str) else {
             return Ok(Vec::new());
-        }
-
+        };
         let searcher = self.reader.searcher();
-
-        let query_parser = QueryParser::for_index(
-            &self.index,
-            vec![
-                self.fields.name,
-                self.fields.qualified_name,
-                self.fields.signature,
-                self.fields.docstring,
-                self.fields.source,
-            ],
-        );
-
-        // Lenient parsing is a safety net only: after sanitizing, the query
-        // holds words (and possibly AND/OR/NOT), which always parse.
-        let (query, parse_errors) = query_parser.parse_query_lenient(&normalized_query);
-        if !parse_errors.is_empty() {
-            debug!(
-                query = query_str,
-                errors = ?parse_errors,
-                "Query had invalid syntax; parsed leniently"
-            );
-        }
 
         let top_docs = searcher
             .search(&query, &TopDocs::with_limit(limit))
@@ -266,6 +292,48 @@ impl TextIndex {
         Ok(results)
     }
 
+    /// Number of documents that match a query.
+    pub fn match_count(&self, query_str: &str) -> Result<usize> {
+        let Some(query) = self.parse_query(query_str) else {
+            return Ok(0);
+        };
+        self.reader
+            .searcher()
+            .search(&query, &Count)
+            .map_err(|e| GreenTestsError::internal(format!("Search failed: {e}")))
+    }
+
+    /// Parse user input, or return `None` when it holds no word.
+    fn parse_query(&self, query_str: &str) -> Option<Box<dyn Query>> {
+        let normalized_query = sanitize_query(query_str);
+        if normalized_query.is_empty() {
+            return None;
+        }
+
+        let query_parser = QueryParser::for_index(
+            &self.index,
+            vec![
+                self.fields.name,
+                self.fields.qualified_name,
+                self.fields.signature,
+                self.fields.docstring,
+                self.fields.source,
+            ],
+        );
+
+        // Lenient parsing is a safety net only: after sanitizing, the query
+        // holds words (and possibly AND/OR/NOT), which always parse.
+        let (query, parse_errors) = query_parser.parse_query_lenient(&normalized_query);
+        if !parse_errors.is_empty() {
+            debug!(
+                query = query_str,
+                errors = ?parse_errors,
+                "Query had invalid syntax; parsed leniently"
+            );
+        }
+        Some(query)
+    }
+
     /// Get the total number of documents in the index.
     pub fn doc_count(&self) -> Result<usize> {
         let searcher = self.reader.searcher();
@@ -279,18 +347,10 @@ impl TextIndex {
 
     /// Clear the entire text index.
     pub fn clear(&mut self) -> Result<()> {
-        if let Some(ref mut writer) = self.writer {
-            writer
-                .delete_all_documents()
-                .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
-            writer
-                .commit()
-                .map_err(|e| GreenTestsError::internal(format!("Commit failed: {e}")))?;
-            self.reader
-                .reload()
-                .map_err(|e| GreenTestsError::internal(format!("Reload failed: {e}")))?;
-        }
-        Ok(())
+        self.writer()?
+            .delete_all_documents()
+            .map_err(|e| GreenTestsError::internal(format!("Clear failed: {e}")))?;
+        self.commit()
     }
 }
 

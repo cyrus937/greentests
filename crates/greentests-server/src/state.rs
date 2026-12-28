@@ -7,18 +7,17 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use greentests_core::{Config, Result};
-use greentests_indexer::Indexer;
-use greentests_search::SearchEngine;
-use tokio::sync::{broadcast, Mutex, RwLock};
+use greentests_core::models::Symbol;
+use greentests_core::{Config, GreenTestsError, Result};
+use greentests_engine::{Project, SymbolFilter};
+use tokio::sync::{broadcast, RwLock};
 use tracing::info;
 
 /// Shared state accessible by all route handlers.
 pub struct AppState {
     pub config: Config,
     pub project_root: PathBuf,
-    pub indexer: Mutex<Indexer>,
-    pub search_engine: RwLock<SearchEngine>,
+    pub project: Project,
     pub start_time: Instant,
     /// Active job progress channels, keyed by job ID.
     pub jobs: RwLock<HashMap<String, broadcast::Sender<JobProgress>>>,
@@ -46,19 +45,7 @@ pub enum JobProgress {
 impl AppState {
     /// Initialize the application state.
     pub fn new(config: Config, project_root: &Path) -> Result<Self> {
-        let index_dir = project_root
-            .join(greentests_core::config::CONFIG_DIR)
-            .join("index");
-        let search_dir = project_root
-            .join(greentests_core::config::CONFIG_DIR)
-            .join("search");
-
-        // Ensure directories exist
-        std::fs::create_dir_all(&index_dir)?;
-        std::fs::create_dir_all(&search_dir)?;
-
-        let indexer = Indexer::new(config.clone(), project_root)?;
-        let search_engine = SearchEngine::open(&search_dir, &config)?;
+        let project = Project::discover(project_root)?;
 
         info!("Server state initialized for {}", project_root.display());
         for note in &config.upgrade_notes {
@@ -68,11 +55,18 @@ impl AppState {
         Ok(Self {
             config,
             project_root: project_root.to_path_buf(),
-            indexer: Mutex::new(indexer),
-            search_engine: RwLock::new(search_engine),
+            project,
             start_time: Instant::now(),
             jobs: RwLock::new(HashMap::new()),
         })
+    }
+
+    /// Every indexed symbol; none if the project was never indexed.
+    pub fn all_symbols(&self) -> Result<Vec<Symbol>> {
+        match self.project.symbols(&SymbolFilter::default()) {
+            Err(GreenTestsError::IndexNotReady) => Ok(Vec::new()),
+            result => result,
+        }
     }
 
     /// Create a new job progress channel and return the job ID + sender.

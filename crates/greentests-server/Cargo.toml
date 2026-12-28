@@ -8,7 +8,7 @@ description = "REST API server for GreenTests with WebSocket progress streaming"
 
 [dependencies]
 greentests-core = { path = "../greentests-core" }
-greentests-indexer = { path = "../greentests-indexer" }
+greentests-engine = { path = "../greentests-engine" }
 greentests-search = { path = "../greentests-search" }
 
 serde.workspace = true
@@ -26,4 +26,5 @@ tower.workspace = true
 tower-http.workspace = true
 
 [dev-dependencies]
+tempfile = "3.14"
 reqwest = { version = "0.12", features = ["json"] }

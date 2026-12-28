@@ -85,8 +85,7 @@ pub async fn generate_tests(
     // Verify target exists
     let target_name = req.target.clone();
     {
-        let indexer = state.indexer.lock().await;
-        let symbols = indexer.all_symbols().map_err(|e| {
+        let symbols = state.all_symbols().map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ErrorResponse::internal(&e.to_string())),

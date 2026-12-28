@@ -53,6 +53,20 @@ impl Language {
         }
     }
 
+    /// Parse a language name or file extension, ignoring case
+    /// (e.g. `"python"`, `"py"`, `"C#"`).
+    pub fn from_name(name: &str) -> Option<Self> {
+        let name = name.trim().to_lowercase();
+        match name.as_str() {
+            "python" => Some(Self::Python),
+            "javascript" => Some(Self::JavaScript),
+            "typescript" => Some(Self::TypeScript),
+            "rust" => Some(Self::Rust),
+            "csharp" | "c#" => Some(Self::CSharp),
+            extension => Self::from_extension(extension),
+        }
+    }
+
     /// Returns the default test framework for this language.
     pub fn default_test_framework(&self) -> &'static str {
         match self {
@@ -95,6 +109,27 @@ pub enum SymbolKind {
     Trait,
     Module,
     Constant,
+}
+
+impl SymbolKind {
+    /// Every kind, in declaration order.
+    pub const ALL: [Self; 9] = [
+        Self::Function,
+        Self::Method,
+        Self::Class,
+        Self::Struct,
+        Self::Enum,
+        Self::Interface,
+        Self::Trait,
+        Self::Module,
+        Self::Constant,
+    ];
+
+    /// Parse a kind name, ignoring case (e.g. `"function"`).
+    pub fn from_name(name: &str) -> Option<Self> {
+        let name = name.trim().to_lowercase();
+        Self::ALL.into_iter().find(|kind| kind.to_string() == name)
+    }
 }
 
 impl std::fmt::Display for SymbolKind {

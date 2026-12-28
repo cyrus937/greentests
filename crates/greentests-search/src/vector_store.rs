@@ -15,8 +15,10 @@
 //!   format for fast startup.
 
 use std::cmp::Reverse;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use greentests_core::retry::{is_file_in_use, retry_while};
 use greentests_core::{GreenTestsError, Result};
 use ordered_float::OrderedFloat;
 use parking_lot::RwLock;
@@ -68,14 +70,17 @@ impl VectorStore {
         std::fs::create_dir_all(dir)?;
         let persist_path = dir.join("vectors.bin");
 
-        let inner = if persist_path.exists() {
-            Self::load_from_disk(&persist_path)?
-        } else {
-            VectorStoreInner {
-                dimension: 0,
-                ids: Vec::new(),
-                vectors: Vec::new(),
+        let inner = match Self::load_from_disk(&persist_path) {
+            Err(GreenTestsError::Io { source })
+                if source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                VectorStoreInner {
+                    dimension: 0,
+                    ids: Vec::new(),
+                    vectors: Vec::new(),
+                }
             }
+            result => result?,
         };
 
         info!(
@@ -353,9 +358,24 @@ impl VectorStore {
         Ok(())
     }
 
+    /// Number of vectors saved in the given directory, without loading them.
+    pub fn saved_count(dir: &Path) -> Result<usize> {
+        let path = dir.join("vectors.bin");
+        let file = match retry_while(is_file_in_use, || std::fs::File::open(&path)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            result => result?,
+        };
+        let mut reader = std::io::BufReader::new(file);
+        let mut length = [0; 4];
+        reader.read_exact(&mut length)?;
+        let header = reader.take(u32::from_le_bytes(length).into());
+        let header: StoreHeader = serde_json::from_reader(header)?;
+        Ok(header.count as usize)
+    }
+
     /// Load the store from disk.
     fn load_from_disk(path: &Path) -> Result<VectorStoreInner> {
-        let data = std::fs::read(path)?;
+        let data = retry_while(is_file_in_use, || std::fs::read(path))?;
         if data.len() < 4 {
             return Err(GreenTestsError::internal("Vector store file too small"));
         }
